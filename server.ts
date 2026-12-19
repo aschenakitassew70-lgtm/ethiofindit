@@ -151,6 +151,7 @@ import {
   registerDomainControlRoutes,
 } from './src/server/domainControlEngine.ts';
 import { registerProjectFilesRoutes } from './src/server/projectFilesEngine.ts';
+import { registerMotorExchangeRoutes } from './src/server/motorExchangeEngine.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -10754,6 +10755,12 @@ registerDomainControlRoutes(app, { requireRole });
 // ADMIN-ONLY PROJECT FILES & WORKSPACE CENTER (Persistent Private Storage, Source Browser & Live Diagnostics)
 registerProjectFilesRoutes(app, { requireRole });
 
+// FINDIT MOTOR EXCHANGE 2070 (15 Database-Driven Categories, Multi-Facet Filtering, Listings & Inquiries)
+registerMotorExchangeRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // Catalog sync routes registered above /api/products/:id to prevent wildcard shadowing.
 
 // ===========================================================================
@@ -10763,6 +10770,13 @@ const PUBLIC_ROUTE_SEO: Record<
   string,
   { title: string; description: string; schemaType: string; image: string }
 > = {
+  'motor-exchange': {
+    title: 'FINDIT Motor Exchange 2070 · Motorcycles, EVs, Bajaj & Gear | Ethio Find It',
+    description:
+      'Shop sport, street, commuter, touring, adventure, off-road, electric motorcycles, scooters, three-wheelers, spare parts, helmets, and certified repair services across Ethiopia.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/motor_hero_2070_1797686033016.jpg',
+  },
   'global-brokers': {
     title: 'GLOBAL AI BROKERS · FINDIT Three-Broker Network 2070 | Ethio Find It',
     description:

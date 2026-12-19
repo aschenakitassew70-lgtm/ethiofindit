@@ -1,4 +1,4 @@
-import { FolderOpen, Menu, Moon, Plus, Search, ShieldCheck, ShoppingBag, Sliders, Sparkles, Sun, User as UserIcon } from 'lucide-react';
+import { FolderOpen, Menu, Moon, Motorbike, Plus, Search, ShieldCheck, ShoppingBag, Sliders, Sparkles, Sun, User as UserIcon } from 'lucide-react';
 import { COPY } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { EarnWalletIcon } from './EarnWithFinditPortal';
@@ -7,6 +7,7 @@ import { MoneyRadarNavButton } from './MoneyRadarIcon';
 export type ActiveTab =
   | 'marketplace'
   | 'categories'
+  | 'motor-exchange'
   | 'motors'
   | 'cars'
   | 'real-estate'
@@ -232,6 +233,21 @@ export function TopBar({
                 <span>{isAm ? 'AI ፈልግ' : 'AI Finder'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => onTabChange('motor-exchange')}
+              aria-label="Open FINDIT Motor Exchange 2070"
+              title="MOTOR EXCHANGE — Sport, Electric, Commuter, Three-Wheel, Parts, Gear & Service"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'motor-exchange'
+                  ? 'bg-[#2F8EFF] text-[#05080D] border-[#82BDFF]'
+                  : 'bg-[#080B10] text-[#E6ECF4] border-[#2F8EFF]/60 hover:border-[#52A4FF] hover:text-[#7DBDFF]'
+              }`}
+            >
+              <Motorbike className="w-3.5 h-3.5 shrink-0" />
+              <span>MOTOR EXCHANGE</span>
+            </button>
 
             {onOpenFindit2070 && !isHidden('findit-2070') && (
               <button

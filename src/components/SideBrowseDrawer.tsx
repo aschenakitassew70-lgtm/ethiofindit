@@ -14,6 +14,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  Motorbike,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -546,6 +547,21 @@ export function SideBrowseDrawer({
                       <span>{isAm ? 'ታዋቂ እና የAI ገበያዎች' : 'Trending & Hubs'}</span>
                       <TrendingUp className="w-4 h-4 text-[#9E7823] dark:text-[#E2BC5B]" />
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('motor-exchange'))}
+                      className={`w-full px-5 min-h-[46px] flex items-center justify-between text-sm hover:bg-[#0D131D] hover:text-[#E6ECF4] transition-colors text-left ${
+                        activeTab === 'motor-exchange'
+                          ? 'bg-[#0D131D] font-bold text-[#52A4FF]'
+                          : 'text-[#121A15] dark:text-[#E6ECF4]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-bold">
+                        <Motorbike className="w-4 h-4 text-[#2F8EFF]" />
+                        <span>{isAm ? 'ሞተር ኤክስቼንጅ 2070' : 'MOTOR EXCHANGE'}</span>
+                      </span>
+                      <span className="text-[11px] font-mono text-[#2F8EFF]">2070</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => act(() => onTabChange('motors'))}

@@ -58,6 +58,7 @@ import { AiCommandCenter } from './components/AiCommandCenter';
 import { MoneyHunterAiWidget } from './components/MoneyHunterAiWidget';
 import { SponsorInquiryModal } from './components/SponsorInquiryModal';
 import { MotorsPortal } from './components/MotorsPortal';
+import { MotorExchangePortal } from './components/MotorExchangePortal';
 import { CarsPortal } from './components/CarsPortal';
 import { RealEstatePortal } from './components/RealEstatePortal';
 import { ElectronicsPortal } from './components/ElectronicsPortal';
@@ -122,6 +123,7 @@ import type {
 const ALL_VALID_TABS: ActiveTab[] = [
   'marketplace',
   'categories',
+  'motor-exchange',
   'motors',
   'cars',
   'real-estate',
@@ -163,6 +165,11 @@ const ALL_VALID_TABS: ActiveTab[] = [
 ];
 
 const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }> = {
+  'motor-exchange': {
+    title: 'FINDIT Motor Exchange 2070 · Motorcycles, Electric Bikes, Bajaj & Gear | Ethio Find It',
+    description:
+      'Shop sport, street, commuter, touring, adventure, off-road, electric motorcycles, scooters, three-wheelers, spare parts, helmets, and certified repair services across Ethiopia.',
+  },
   'global-hub': {
     title: 'FINDIT GLOBAL · 10 Divisions & 100 Capabilities | Ethio Find It',
     description:
@@ -289,6 +296,7 @@ function resolveOpportunitySlugFromPath(pathname: string): string | null {
 function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   const cleanSlug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
   if (cleanSlug === 'owner' || cleanSlug === 'owner-control') return 'owner';
+  if (cleanSlug === 'motor-exchange') return 'motor-exchange';
   if (cleanSlug === 'project-files' || cleanSlug === 'admin/project-files') return 'project-files';
   if (cleanSlug === 'admin/money-radar') return 'money-radar';
   if (cleanSlug === 'admin/growth-command') return 'growth-command';
@@ -1036,6 +1044,8 @@ export default function App() {
             ? '/'
             : nextTab === 'owner'
               ? '/owner'
+              : nextTab === 'motor-exchange'
+                ? '/motor-exchange'
               : nextTab === 'project-files'
                 ? '/admin/project-files'
               : nextTab === 'money-radar'
@@ -1389,6 +1399,19 @@ export default function App() {
             rates={rates}
             onSelectProduct={handleSelectProduct}
             onAddToCart={handleAddToCart}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'motor-exchange' && (
+          <MotorExchangePortal
+            language={language}
+            currency={currency}
+            user={user}
+            token={authToken}
+            rates={rates}
+            onBack={() => handleTabNavigate('marketplace')}
+            onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
           />
         )}
@@ -2258,6 +2281,9 @@ export default function App() {
                 Marketplace Verticals
               </p>
               <div className="flex flex-col gap-1">
+                <a href="/motor-exchange" onClick={(e) => { e.preventDefault(); handleTabNavigate('motor-exchange'); }} className="hover:text-[#52A4FF] font-medium text-[#E6ECF4]">
+                  FINDIT Motor Exchange 2070
+                </a>
                 <a href="/motors" onClick={(e) => { e.preventDefault(); handleTabNavigate('motors'); }} className="hover:text-[#E2BC5B]">
                   Motorcycles, Bajaj &amp; Spare Parts
                 </a>
