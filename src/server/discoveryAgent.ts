@@ -2080,14 +2080,15 @@ export function getPublicDepartmentSummaries(): DiscoveryDepartmentSummary[] {
   const map = new Map(counts.map((c) => [c.department_slug, c]));
   return DISCOVERY_DEPARTMENTS.map((d) => {
     const c = map.get(d.departmentSlug);
+    const liveApproved = Number(c?.approved_count || 0);
     return {
       department_slug: d.departmentSlug,
       department_name: d.label,
       department_name_am: d.labelAm,
       category_slugs_csv: d.categorySlugsCsv,
-      approved_count: Math.min(10, Number(c?.approved_count || 0)),
+      approved_count: liveApproved,
       pending_count: Number(c?.pending_count || 0),
-      target_count: 10,
+      target_count: liveApproved,
       last_updated_at: c?.last_updated_at || null,
     };
   });

@@ -2,22 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": false,
   "trailingSlash": false,
-  "redirects": [
-    {
-      "source": "/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.ethiofindit.com"
-        }
-      ],
-      "destination": "https://ethiofindit.com/:path*",
-      "permanent": true
-    }
-  ],
   "rewrites": [
     {
-      "source": "/((?!api/|sitemap\\.xml$|robots\\.txt$|feed\\.xml$|llms\\.txt$|assets/|images/|uploads/|favicon\\.ico$).*)",
+      "source": "/((?!api/|sitemap\\.xml$|robots\\.txt$|feed\\.xml$|llms\\.txt$|assets/|src/assets/|images/|uploads/|favicon\\.ico$).*)",
       "destination": "/index.html"
     }
   ],

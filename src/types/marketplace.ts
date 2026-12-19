@@ -78,8 +78,11 @@ export interface Product {
   category_slug: string;
   category_name?: string;
   subcategory: string;
+  department?: string;
+  subdepartment?: string;
   price_etb: number;
   price_currency?: CurrencyCode;
+  currency?: CurrencyCode | string;
   base_price_amount?: number;
   old_price_etb: number | null;
   wholesale_price_etb: number | null;
@@ -87,11 +90,15 @@ export interface Product {
   stock: number;
   condition: 'Brand New' | 'Like New' | 'Refurbished' | 'Used - Good' | string;
   city: string;
+  city_origin?: string;
   country: string;
   origin_type: ProductOrigin;
+  source_type?: string;
   image_url: string;
   images?: ProductImage[];
   specs?: ProductSpec[];
+  attributes_json?: string;
+  attributes?: Record<string, string>;
   delivery_options?: string;
   emoji: string;
   tag: string;

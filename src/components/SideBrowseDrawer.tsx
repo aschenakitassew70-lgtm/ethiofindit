@@ -15,18 +15,21 @@ import {
   MessageSquare,
   Moon,
   Plus,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Store,
   Sun,
   TrendingUp,
+  Upload,
   User as UserIcon,
   X,
   Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { FINDIT_DEPARTMENTS, type LiveCatalogCounts } from '../lib/catalogSchema';
 import { SUPPORT_PHONE } from '../lib/i18n';
 import type { GlobalDivisionConfig } from '../types/globalPlatform';
 import type { Category, CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
@@ -70,24 +73,18 @@ interface SideBrowseDrawerProps {
   onOpenGlobalIntelligence?: () => void;
   onOpenLiveEarning?: () => void;
   onOpenCustomize?: () => void;
+  onOpenSubmitImport?: (initialTab?: 'manual' | 'batch' | 'jiji' | 'health') => void;
+  catalogVersion?: number;
   onResetHome: () => void;
 }
 
 type DrawerView = 'main' | 'departments' | 'cities';
 
-const TOP_DEPARTMENTS: Array<{ label: string; labelAm: string; slug: string }> = [
-  { label: 'Home & Living', labelAm: 'የቤት ዕቃዎች', slug: 'home-appliances,furniture-interior,kitchen-household' },
-  { label: 'Health & Household', labelAm: 'ጤና እና የግል እንክብካቤ', slug: 'beauty-personal-care' },
-  { label: 'Digital Products', labelAm: 'ዲጂታል ምርቶች', slug: 'digital-products' },
-  { label: 'Electronics & PC', labelAm: 'ኤሌክትሮኒክስ እና ኮምፒውተር', slug: 'electronics-gadgets,smartphones-accessories,computers-technology,unique-gadgets' },
-  { label: 'Coffee, Honey & Wine', labelAm: 'ቡና፣ ማር እና ወይን', slug: 'coffee-spices,agriculture-farming' },
-  { label: 'Vehicles & Mobility', labelAm: 'ተሽከርካሪዎች', slug: 'vehicles,automotive-motorcycle' },
-  { label: 'Real Estate', labelAm: 'ሪል እስቴት', slug: 'real-estate' },
-  { label: 'Industrial & Solar', labelAm: 'ኢንዱስትሪ እና ሶላር', slug: 'industrial-equipment' },
-  { label: 'Handmade Crafts', labelAm: 'የእጅ ጥበብ', slug: 'art-handmade' },
-  { label: 'Fashion & Textiles', labelAm: 'ፋሽን እና አልባሳት', slug: 'fashion-clothing,shoes-accessories' },
-  { label: 'Local Services', labelAm: 'የአገር ውስጥ አገልግሎቶች', slug: 'local-services' },
-];
+const TOP_DEPARTMENTS: Array<{ label: string; labelAm: string; slug: string }> = FINDIT_DEPARTMENTS.map((d) => ({
+  label: d.label,
+  labelAm: d.labelAm,
+  slug: d.categorySlugsCsv,
+}));
 
 const ETHIOPIAN_CITIES = [
   'All',
@@ -136,26 +133,79 @@ export function SideBrowseDrawer({
   onOpenGlobalIntelligence,
   onOpenLiveEarning,
   onOpenCustomize,
+  onOpenSubmitImport,
+  catalogVersion = 0,
   onResetHome,
 }: SideBrowseDrawerProps) {
   const [subView, setSubView] = useState<DrawerView>('main');
-  const [deptCounts, setDeptCounts] = useState<Record<string, number>>({});
+  const [liveCounts, setLiveCounts] = useState<LiveCatalogCounts | null>(null);
+  const [countsLoading, setCountsLoading] = useState(false);
   const isAm = language === 'am';
 
   useEffect(() => {
     if (!open) return;
-    fetch('/api/discovery/departments')
+    let cancelled = false;
+    setCountsLoading(true);
+    fetch('/api/catalog/live-counts', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { departments?: Array<{ category_slugs_csv: string; approved_count: number }> } | null) => {
-        if (!Array.isArray(d?.departments)) return;
-        const map: Record<string, number> = {};
-        for (const dept of d.departments) {
-          map[dept.category_slugs_csv] = dept.approved_count;
+      .then((data: LiveCatalogCounts | null) => {
+        if (!cancelled && data && typeof data.totalApproved === 'number') {
+          setLiveCounts(data);
         }
-        setDeptCounts(map);
       })
-      .catch(() => {});
-  }, [open]);
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCountsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, catalogVersion]);
+
+  const getCityLiveCount = (cityName: string): number | null => {
+    if (!liveCounts) return null;
+    if (cityName === 'All') return liveCounts.totalApproved;
+    const direct = liveCounts.byCity?.[cityName];
+    if (typeof direct === 'number') return direct;
+    const lower = cityName.toLowerCase();
+    for (const [k, v] of Object.entries(liveCounts.byCity || {})) {
+      if (k.toLowerCase() === lower) return v;
+    }
+    return 0;
+  };
+
+  const getDeptBreakdown = (deptName: string) => {
+    if (!liveCounts) return null;
+    return liveCounts.departmentBreakdowns?.[deptName] ?? {
+      total: liveCounts.byDepartment?.[deptName] ?? 0,
+      available: 0,
+      newlyAdded7d: 0,
+      byCity: {},
+      byCondition: {},
+    };
+  };
+
+  const renderCountPill = (count: number | null) => {
+    if (countsLoading && count === null) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#78827C] shrink-0">
+          <RefreshCw className="w-3 h-3 animate-spin" />
+        </span>
+      );
+    }
+    const safeVal = count ?? 0;
+    return (
+      <span
+        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
+          safeVal > 0
+            ? 'bg-[#C59B38]/15 text-[#8B6816] dark:text-[#E2BC5B]'
+            : 'bg-[#EFEAE0] dark:bg-[#1E2A24] text-[#6B736E] dark:text-[#98A69D]'
+        }`}
+      >
+        {safeVal}
+      </span>
+    );
+  };
 
   useEffect(() => {
     if (!open) {
@@ -276,20 +326,26 @@ export function SideBrowseDrawer({
                       <div className="px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#5A635D] dark:text-[#98A69D]">
                         {isAm ? 'የኢትዮጵያ ከተሞች እና ዓለም አቀፍ' : 'Ethiopian Cities & Trade Hubs'}
                       </div>
-                      {ETHIOPIAN_CITIES.map((city) => (
-                        <button
-                          key={city}
-                          type="button"
-                          onClick={() => act(() => onSelectCity(city))}
-                          className="w-full px-5 min-h-[46px] flex items-center justify-between text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <MapPin className="w-4 h-4 text-[#9E7823] dark:text-[#E2BC5B] shrink-0" />
-                            <span>{city === 'All' ? (isAm ? 'ሁሉም ከተሞች' : 'All Cities & Global') : city}</span>
-                          </span>
-                          <ChevronRight className="w-4 h-4 text-[#78827C]" />
-                        </button>
-                      ))}
+                      {ETHIOPIAN_CITIES.map((city) => {
+                        const cCount = getCityLiveCount(city);
+                        return (
+                          <button
+                            key={city}
+                            type="button"
+                            onClick={() => act(() => onSelectCity(city))}
+                            className="w-full px-5 min-h-[46px] flex items-center justify-between gap-2 text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <MapPin className="w-4 h-4 text-[#9E7823] dark:text-[#E2BC5B] shrink-0" />
+                              <span className="truncate">{city === 'All' ? (isAm ? 'ሁሉም ከተሞች' : 'All Cities & Global') : city}</span>
+                            </span>
+                            <span className="flex items-center gap-2 shrink-0">
+                              {renderCountPill(cCount)}
+                              <ChevronRight className="w-4 h-4 text-[#78827C]" />
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -463,7 +519,7 @@ export function SideBrowseDrawer({
                       <div className="px-5 py-2 text-[14px] font-bold text-[#121A15] dark:text-[#FAF8F3] flex items-center justify-between">
                         <span>{isAm ? 'FINDIT GLOBAL ክፍሎች' : 'FINDIT GLOBAL Divisions'}</span>
                         <span className="text-[10px] font-mono text-[#9E7823] dark:text-[#E2BC5B]">
-                          {divisions.filter((d) => d.enabled).length}/10 Active
+                          {divisions.filter((d) => d.enabled).length} Active
                         </span>
                       </div>
                       {divisions
@@ -499,11 +555,9 @@ export function SideBrowseDrawer({
                     >
                       <span className="flex items-center gap-2 font-bold text-[#C59B38]">
                         <Bike className="w-4 h-4 text-[#C59B38]" />
-                        <span>{isAm ? '🏍️ ሞተሮች እና ፕልሳር (100+)' : '🏍️ Motors & Pulsar Hub (100+)'}</span>
+                        <span>{isAm ? 'ሞተሮች እና ፕልሳር' : 'Motors & Pulsar Hub'}</span>
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C59B38]/20 text-[#C59B38] font-bold">
-                        100+
-                      </span>
+                      {renderCountPill(getDeptBreakdown('Vehicles & Mobility')?.total ?? null)}
                     </button>
                     <button
                       type="button"
@@ -514,11 +568,9 @@ export function SideBrowseDrawer({
                     >
                       <span className="flex items-center gap-2 font-bold text-[#C59B38]">
                         <Car className="w-4 h-4 text-[#C59B38]" />
-                        <span>{isAm ? '🚗 መኪኖች እና መለዋወጫ (100+)' : '🚗 Cars & Spares Hub (100+)'}</span>
+                        <span>{isAm ? 'መኪኖች እና መለዋወጫ' : 'Cars & Spares Hub'}</span>
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C59B38]/20 text-[#C59B38] font-bold">
-                        100+
-                      </span>
+                      {renderCountPill(getDeptBreakdown('Vehicles & Mobility')?.total ?? null)}
                     </button>
                     <button
                       type="button"
@@ -529,11 +581,9 @@ export function SideBrowseDrawer({
                     >
                       <span className="flex items-center gap-2 font-bold text-[#C59B38]">
                         <Building className="w-4 h-4 text-[#C59B38]" />
-                        <span>{isAm ? '🏢 ሪል እስቴት (100+)' : '🏢 Real Estate Hub (100+)'}</span>
+                        <span>{isAm ? 'ሪል እስቴት' : 'Real Estate Hub'}</span>
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C59B38]/20 text-[#C59B38] font-bold">
-                        100+
-                      </span>
+                      {renderCountPill(getDeptBreakdown('Real Estate')?.total ?? null)}
                     </button>
                     <button
                       type="button"
@@ -544,11 +594,9 @@ export function SideBrowseDrawer({
                     >
                       <span className="flex items-center gap-2 font-bold text-[#C59B38]">
                         <Laptop className="w-4 h-4 text-[#C59B38]" />
-                        <span>{isAm ? '💻 ኤሌክትሮኒክስ (100+)' : '💻 Electronics & PC (100+)'}</span>
+                        <span>{isAm ? 'ኤሌክትሮኒክስ እና ኮምፒውተር' : 'Electronics & PC'}</span>
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C59B38]/20 text-[#C59B38] font-bold">
-                        100+
-                      </span>
+                      {renderCountPill(getDeptBreakdown('Electronics & PC')?.total ?? null)}
                     </button>
                     <button
                       type="button"
@@ -559,11 +607,9 @@ export function SideBrowseDrawer({
                     >
                       <span className="flex items-center gap-2 font-bold text-[#C59B38]">
                         <Zap className="w-4 h-4 text-[#C59B38]" />
-                        <span>{isAm ? '⚡ ሶላር እና ፓወር (100+)' : '⚡ Solar & Power Hub (100+)'}</span>
+                        <span>{isAm ? 'ሶላር እና ፓወር' : 'Solar & Power Hub'}</span>
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C59B38]/20 text-[#C59B38] font-bold">
-                        100+
-                      </span>
+                      {renderCountPill(getDeptBreakdown('Industrial & Solar')?.total ?? null)}
                     </button>
                     <button
                       type="button"
@@ -690,29 +736,38 @@ export function SideBrowseDrawer({
                     </button>
                   </div>
 
-                  {/* 3. Top Departments (Amazon Style) */}
+                  {/* 3. Top Departments (Live DB Aggregation — Zero Hardcoded Caps) */}
                   <div className="py-2">
                     <div className="px-5 py-2.5 text-[15px] font-bold text-[#121A15] dark:text-[#FAF8F3] flex items-center justify-between">
                       <span>{isAm ? 'ዋና የንግድ ክፍሎች' : 'Top Departments'}</span>
-                      <span className="text-[10px] font-semibold text-[#9E7823] dark:text-[#E2BC5B]">
-                        Today&apos;s Finds
+                      <span className="text-[10px] font-mono font-semibold text-[#9E7823] dark:text-[#E2BC5B]">
+                        {countsLoading && !liveCounts ? 'Syncing...' : liveCounts ? `${liveCounts.totalApproved} Live` : 'Live DB'}
                       </span>
                     </div>
                     {TOP_DEPARTMENTS.map((dept) => {
-                      const foundCount = deptCounts[dept.slug];
+                      const bd = getDeptBreakdown(dept.label);
+                      const topCond = bd
+                        ? Object.entries(bd.byCondition || {}).sort((a, b) => b[1] - a[1])[0]
+                        : undefined;
+                      const amCount = bd?.byCity?.['Arba Minch'] ?? 0;
+                      const aaCount = bd?.byCity?.['Addis Ababa'] ?? 0;
                       return (
                         <button
                           key={dept.slug}
                           type="button"
                           onClick={() => act(() => onSelectDepartment(dept.slug))}
-                          className="w-full px-5 min-h-[44px] flex items-center justify-between gap-2 text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
+                          className="w-full px-5 py-2 min-h-[48px] flex items-center justify-between gap-2 text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
                         >
-                          <span className="truncate">{isAm ? dept.labelAm : dept.label}</span>
-                          {typeof foundCount === 'number' && foundCount > 0 && (
-                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#C59B38]/15 text-[#8B6816] dark:text-[#E2BC5B] tabular-nums shrink-0">
-                              {foundCount}/10
-                            </span>
-                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{isAm ? dept.labelAm : dept.label}</span>
+                            {bd && (
+                              <span className="block text-[10px] font-mono text-[#6B736E] dark:text-[#98A69D] truncate">
+                                Avail {bd.available} · New 7d {bd.newlyAdded7d} · AM {amCount} · AA {aaCount}
+                                {topCond ? ` · ${topCond[0]} ${topCond[1]}` : ''}
+                              </span>
+                            )}
+                          </span>
+                          {renderCountPill(bd ? bd.total : null)}
                         </button>
                       );
                     })}
@@ -734,18 +789,24 @@ export function SideBrowseDrawer({
                     <button
                       type="button"
                       onClick={() => act(() => onSelectCity('Arba Minch'))}
-                      className="w-full px-5 min-h-[44px] flex items-center justify-between text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
+                      className="w-full px-5 min-h-[44px] flex items-center justify-between gap-2 text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
                     >
-                      <span>{isAm ? 'አርባምንጭ' : 'Arba Minch'}</span>
-                      <MapPin className="w-4 h-4 text-[#78827C]" />
+                      <span className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-[#78827C]" />
+                        <span>{isAm ? 'አርባምንጭ' : 'Arba Minch'}</span>
+                      </span>
+                      {renderCountPill(getCityLiveCount('Arba Minch'))}
                     </button>
                     <button
                       type="button"
                       onClick={() => act(() => onSelectCity('Addis Ababa'))}
-                      className="w-full px-5 min-h-[44px] flex items-center justify-between text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
+                      className="w-full px-5 min-h-[44px] flex items-center justify-between gap-2 text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
                     >
-                      <span>{isAm ? 'አዲስ አበባ' : 'Addis Ababa'}</span>
-                      <MapPin className="w-4 h-4 text-[#78827C]" />
+                      <span className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-[#78827C]" />
+                        <span>{isAm ? 'አዲስ አበባ' : 'Addis Ababa'}</span>
+                      </span>
+                      {renderCountPill(getCityLiveCount('Addis Ababa'))}
                     </button>
                     <button
                       type="button"
@@ -796,6 +857,19 @@ export function SideBrowseDrawer({
                         <span>{isAm ? 'ሰላም AI የንግድ አማካሪ' : 'Selam AI Concierge'}</span>
                       </span>
                       <ChevronRight className="w-4 h-4 text-[#78827C]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => (onOpenSubmitImport ? onOpenSubmitImport('manual') : onOpenPostListing()))}
+                      className="w-full px-5 min-h-[46px] flex items-center justify-between text-sm bg-[#C59B38]/12 hover:bg-[#C59B38]/22 transition-colors text-left font-bold"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Upload className="w-4 h-4 text-[#8B6816] dark:text-[#E2BC5B]" />
+                        <span className="text-[#0F291E] dark:text-[#E2BC5B]">
+                          {isAm ? 'ምርት ያስገቡ / ፓርትነር ማስመጣት' : 'SUBMIT LISTING / PARTNER IMPORT'}
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#8B6816] dark:text-[#E2BC5B]" />
                     </button>
                     <button
                       type="button"

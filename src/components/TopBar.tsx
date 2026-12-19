@@ -1,4 +1,4 @@
-import { Menu, Moon, Plus, Search, ShieldCheck, ShoppingBag, Sliders, Sparkles, Sun, User as UserIcon } from 'lucide-react';
+import { FolderOpen, Menu, Moon, Plus, Search, ShieldCheck, ShoppingBag, Sliders, Sparkles, Sun, User as UserIcon } from 'lucide-react';
 import { COPY } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { EarnWalletIcon } from './EarnWithFinditPortal';
@@ -17,6 +17,7 @@ export type ActiveTab =
   | 'sell'
   | 'owner'
   | 'admin'
+  | 'project-files'
   | 'money-radar'
   | 'launch'
   | 'arbaminch-addis'
@@ -380,6 +381,23 @@ export function TopBar({
                 compact
                 onClick={() => onTabChange('money-radar')}
               />
+            )}
+
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => onTabChange('project-files')}
+                aria-label="Open Project Files Center"
+                title="PROJECT FILES — Admin-Only Source Browser, Uploads & Live Diagnostics"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'project-files'
+                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
+                    : 'bg-[#0E281D] text-[#FAF8F3] border-[#C59B38]/65 hover:border-[#E2BC5B] hover:text-[#E2BC5B]'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#E2BC5B]" />
+                <span>PROJECT FILES</span>
+              </button>
             )}
           </div>
         </div>

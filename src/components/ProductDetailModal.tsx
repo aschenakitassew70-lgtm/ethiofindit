@@ -35,6 +35,11 @@ import { ADMIN_ROUTING_PHONE,
   SUPPORT_EMAIL,
   SUPPORT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
 import { getAnalyticsSessionId, trackFirstPartyAndGa4Event } from '../lib/analytics';
+import {
+  formatSourceTypeLabel,
+  parseAttributesObject,
+  resolveDepartmentFromCategorySlug,
+} from '../lib/catalogSchema';
 import { saveCloudOrder } from '../services/firestoreMarketplace';
 import type {
   CurrencyCode,
@@ -1448,6 +1453,48 @@ export function ProductDetailModal({
               </button>
             </form>
           )}
+
+          {/* Canonical Listing Metadata & Structured Attributes (All 13 Schema Fields) */}
+          <div className="border-t border-[#E4E6DF] dark:border-[#24322A] pt-5 space-y-3">
+            <h3 className="font-display text-base font-semibold text-[#121A15] dark:text-white">
+              Listing Details &amp; Attributes
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+              {[
+                ['Listing ID', `#${product.id}`],
+                ['Department', product.department || resolveDepartmentFromCategorySlug(product.category_slug)],
+                ['Subdepartment', product.subdepartment || product.subcategory || 'General'],
+                ['City Origin', product.city_origin || product.city || 'Addis Ababa'],
+                ['Currency', (product.currency || product.price_currency || 'ETB').toUpperCase()],
+                ['Condition', product.condition || 'Brand New'],
+                ['Seller Name', product.seller_name || 'FINDIT Verified Seller'],
+                ['Seller Phone', product.seller_phone || 'Provided after inquiry'],
+                ['Source Type', formatSourceTypeLabel(product.source_type)],
+                ['Listed Date', product.created_at ? new Date(product.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'],
+              ].map(([label, val]) => (
+                <div
+                  key={label}
+                  className="flex justify-between gap-3 px-3.5 py-2 bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#ECEEE7] dark:border-[#24322A] rounded-lg"
+                >
+                  <span className="text-[#5C665F] dark:text-[#A3B1A8] shrink-0">{label}</span>
+                  <span className="font-medium text-[#121A15] dark:text-white text-right truncate">{val}</span>
+                </div>
+              ))}
+              {Object.entries(
+                product.attributes && Object.keys(product.attributes).length > 0
+                  ? product.attributes
+                  : parseAttributesObject(product.attributes_json)
+              ).map(([k, v]) => (
+                <div
+                  key={`attr-${k}`}
+                  className="flex justify-between gap-3 px-3.5 py-2 bg-[#FAF8F2] dark:bg-[#101A15] border border-[#E5DEC9] dark:border-[#28382F] rounded-lg"
+                >
+                  <span className="text-[#7E6424] dark:text-[#E2BC5B] shrink-0">{k}</span>
+                  <span className="font-medium text-[#121A15] dark:text-white text-right truncate">{String(v)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {/* Product Specifications */}
           {product.specs && product.specs.length > 0 && (

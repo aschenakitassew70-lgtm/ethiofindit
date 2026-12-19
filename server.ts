@@ -150,6 +150,18 @@ import {
   getGscVerificationToken,
   registerDomainControlRoutes,
 } from './src/server/domainControlEngine.ts';
+import { registerProjectFilesRoutes } from './src/server/projectFilesEngine.ts';
+import {
+  logAdminErrorServer,
+  registerCatalogSyncRoutes,
+  runCatalogSyncJob,
+} from './src/server/catalogSyncEngine.ts';
+import {
+  normalizeCityOrigin,
+  parseAttributesObject,
+  resolveCategorySlugFromDepartment,
+  resolveDepartmentFromCategorySlug,
+} from './src/lib/catalogSchema.ts';
 
 const SUPPORT_PHONE = '0716904480';
 const TELEBIRR_PAYMENT_PHONE = '0900094852';
@@ -255,6 +267,7 @@ if (event.type === 'checkout.session.expired' && obj?.client_reference_id) {
   }
 });
 
+app.use('/api/admin/project-files/upload', express.json({ limit: '16mb' }));
 app.use(express.json({ limit: '4mb' }));
 app.use('/uploads', express.static(UPLOAD_DIR));
 
@@ -940,8 +953,26 @@ function enrichProduct(row: Record<string, unknown>) {
     specs = [];
   }
 
+  let attributes: Record<string, string | number | boolean> = {};
+  if (row.attributes_json) {
+    attributes = parseAttributesObject(row.attributes_json);
+  }
+  const rawCity = String(row.city_origin || row.city || 'Addis Ababa');
+  const cityOrigin = normalizeCityOrigin(rawCity);
+  const department = String(row.department || '').trim() || resolveDepartmentFromCategorySlug(String(row.category_slug || ''));
+  const subdepartment = String(row.subdepartment || row.subcategory || 'General').trim() || 'General';
+  const currency = String(row.currency || row.price_currency || 'ETB').toUpperCase();
+  const sourceType = String(row.source_type || 'seller_direct').trim() || 'seller_direct';
+
   return {
     ...row,
+    department,
+    subdepartment,
+    city_origin: cityOrigin,
+    currency,
+    attributes_json: JSON.stringify(attributes),
+    attributes,
+    source_type: sourceType,
     images: images.map((im) => ({ ...im, is_primary: Boolean(im.is_primary) })),
     specs,
     is_featured: Boolean(row.is_featured),
@@ -2331,10 +2362,15 @@ app.get('/api/products', attachUser, (req: AuthedRequest, res) => {
   const {
     q = '',
     category = 'All',
+    department = 'All',
+    subdepartment = 'All',
     city = 'All',
+    city_origin = 'All',
     country = 'All',
     origin = 'All',
     condition = 'All',
+    currency = 'All',
+    source_type = 'All',
     minPrice,
     maxPrice,
     featured,
@@ -2348,12 +2384,13 @@ app.get('/api/products', attachUser, (req: AuthedRequest, res) => {
   const params: Array<string | number> = [];
 
   if (includePending === '1' && req.user?.role === 'admin') {
-    // Admin sees all statuses and expiry states
+    // Admin sees all statuses and expiry states (including demo_sample for review)
   } else if (includePending === 'mine' && req.user) {
     where.push('p.seller_id = ?');
     params.push(req.user.id);
   } else {
     where.push("p.approval_status = 'approved'");
+    where.push("COALESCE(p.source_type, '') != 'demo_sample'");
     where.push("(p.expires_at IS NULL OR p.expires_at > datetime('now'))");
   }
 
@@ -2370,9 +2407,19 @@ app.get('/api/products', attachUser, (req: AuthedRequest, res) => {
       params.push(...slugs);
     }
   }
-  if (city && city !== 'All') {
-    where.push('LOWER(p.city) LIKE ?');
-    params.push(`%${city.toLowerCase()}%`);
+  if (department && department !== 'All') {
+    where.push('LOWER(TRIM(COALESCE(p.department, \'\'))) = LOWER(TRIM(?))');
+    params.push(department);
+  }
+  if (subdepartment && subdepartment !== 'All') {
+    where.push('LOWER(TRIM(COALESCE(p.subdepartment, p.subcategory, \'\'))) = LOWER(TRIM(?))');
+    params.push(subdepartment);
+  }
+  const effectiveCity = city_origin && city_origin !== 'All' ? city_origin : city;
+  if (effectiveCity && effectiveCity !== 'All') {
+    where.push('(LOWER(COALESCE(p.city_origin, \'\')) LIKE ? OR LOWER(COALESCE(p.city, \'\')) LIKE ?)');
+    const cityPat = `%${effectiveCity.toLowerCase()}%`;
+    params.push(cityPat, cityPat);
   }
   if (country && country !== 'All') {
     where.push('LOWER(p.country) = ?');
@@ -2383,8 +2430,16 @@ app.get('/api/products', attachUser, (req: AuthedRequest, res) => {
     params.push(origin);
   }
   if (condition && condition !== 'All') {
-    where.push('p.condition = ?');
+    where.push('LOWER(p.condition) = LOWER(?)');
     params.push(condition);
+  }
+  if (currency && currency !== 'All') {
+    where.push('UPPER(COALESCE(p.currency, p.price_currency, \'ETB\')) = UPPER(?)');
+    params.push(currency);
+  }
+  if (source_type && source_type !== 'All') {
+    where.push('LOWER(COALESCE(p.source_type, \'seller_direct\')) = LOWER(?)');
+    params.push(source_type);
   }
   if (minPrice !== undefined && minPrice !== '' && Number.isFinite(Number(minPrice))) {
     where.push('p.price_etb >= ?');
@@ -2414,10 +2469,14 @@ app.get('/api/products', attachUser, (req: AuthedRequest, res) => {
       .filter(Boolean);
     for (const token of tokens) {
       where.push(
-        '(LOWER(p.title) LIKE ? OR LOWER(p.title_am) LIKE ? OR LOWER(p.brand) LIKE ? OR LOWER(p.model) LIKE ? OR LOWER(p.description) LIKE ? OR LOWER(p.description_am) LIKE ? OR LOWER(p.city) LIKE ? OR LOWER(p.tag) LIKE ? OR LOWER(c.name_en) LIKE ?)'
+        '(LOWER(p.title) LIKE ? OR LOWER(p.title_am) LIKE ? OR LOWER(p.brand) LIKE ? OR LOWER(p.model) LIKE ? OR LOWER(p.description) LIKE ? OR LOWER(p.description_am) LIKE ? OR LOWER(p.city) LIKE ? OR LOWER(COALESCE(p.city_origin, \'\')) LIKE ? OR LOWER(COALESCE(p.department, \'\')) LIKE ? OR LOWER(COALESCE(p.subdepartment, \'\')) LIKE ? OR LOWER(COALESCE(p.attributes_json, \'\')) LIKE ? OR LOWER(COALESCE(p.seller_name, \'\')) LIKE ? OR LOWER(COALESCE(p.source_type, \'\')) LIKE ? OR LOWER(p.tag) LIKE ? OR LOWER(c.name_en) LIKE ?)'
       );
       const pattern = `%${token}%`;
-      params.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
+      params.push(
+        pattern, pattern, pattern, pattern, pattern,
+        pattern, pattern, pattern, pattern, pattern,
+        pattern, pattern, pattern, pattern, pattern
+      );
     }
   }
 
@@ -2440,6 +2499,15 @@ app.get('/api/products', attachUser, (req: AuthedRequest, res) => {
 
   const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
   res.json({ products: rows.map(enrichProduct) });
+});
+
+// Register catalog sync routes (including /api/products/import-template & /api/products/import-history) before /api/products/:id
+registerCatalogSyncRoutes(app, {
+  requireRole,
+  rates: {
+    USD: getSettingNumber('usd_rate_etb', 125),
+    EUR: getSettingNumber('eur_rate_etb', 135),
+  },
 });
 
 app.get('/api/products/:id', attachUser, (req: AuthedRequest, res) => {
@@ -2560,14 +2628,31 @@ app.post('/api/products', requireRole(['seller', 'admin']), (req: AuthedRequest,
 
   const body = req.body as Record<string, unknown>;
   const title = String(body.title || '').trim();
-  const categorySlug = String(body.category_slug || 'electronics-gadgets').trim();
-  const priceCurrency = (['ETB', 'USD', 'EUR'].includes(String(body.price_currency || 'ETB'))
-    ? String(body.price_currency)
+  const requestedDept = String(body.department || '').trim();
+  const rawCategorySlug = String(body.category_slug || '').trim();
+  const categorySlug = rawCategorySlug || (requestedDept ? resolveCategorySlugFromDepartment(requestedDept) : 'electronics-gadgets');
+  const resolvedDept = requestedDept || resolveDepartmentFromCategorySlug(categorySlug);
+  const resolvedSubdept = String(body.subdepartment || body.subcategory || 'General').trim() || 'General';
+  const currencyInput = String(body.currency || body.price_currency || 'ETB').toUpperCase();
+  const priceCurrency = (['ETB', 'USD', 'EUR'].includes(currencyInput)
+    ? currencyInput
     : 'ETB') as 'ETB' | 'USD' | 'EUR';
   const rawPriceAmount = Number(body.price_etb);
   const description = String(body.description || '').trim();
+  const cityRaw = String(body.city_origin || body.city || user.city || 'Addis Ababa').trim();
+  const cityOrigin = normalizeCityOrigin(cityRaw);
+  const attributesObj = parseAttributesObject(body.attributes_json ?? body.attributes ?? {});
+  const allowedSources = new Set(['seller_direct', 'partner_approved', 'partner_import', 'jiji_approved', 'admin_manual', 'demo_sample']);
+  const requestedSource = String(body.source_type || (user.role === 'admin' ? 'admin_manual' : 'seller_direct')).trim();
+  const sourceType = allowedSources.has(requestedSource) ? requestedSource : (user.role === 'admin' ? 'admin_manual' : 'seller_direct');
 
   if (!title || !Number.isFinite(rawPriceAmount) || rawPriceAmount <= 0 || !description) {
+    logAdminErrorServer({
+      operation: 'product_create_validation',
+      category: 'validation',
+      message: 'Missing title, positive price (>0 ETB), or description.',
+      actorEmail: user.email,
+    });
     res.status(400).json({ error: 'Title, positive upfront price (> 0 ETB), and description are required. No "call for price" listings allowed.' });
     return;
   }
@@ -2581,6 +2666,12 @@ app.post('/api/products', requireRole(['seller', 'admin']), (req: AuthedRequest,
 
   const catExists = db.prepare('SELECT slug FROM categories WHERE slug = ?').get(categorySlug);
   if (!catExists) {
+    logAdminErrorServer({
+      operation: 'product_create_category',
+      category: 'validation',
+      message: `Invalid category selected: ${categorySlug}`,
+      actorEmail: user.email,
+    });
     res.status(400).json({ error: 'Invalid category selected.' });
     return;
   }
@@ -2672,58 +2763,73 @@ app.post('/api/products', requireRole(['seller', 'admin']), (req: AuthedRequest,
     }
   }
 
-  const result = db
-    .prepare(
-      `INSERT INTO products (
-        slug, title, title_am, brand, model, sku, category_slug, subcategory,
-        price_etb, price_currency, base_price_amount, old_price_etb, wholesale_price_etb, moq, stock,
-        condition, city, country, origin_type, image_url, specs_json, delivery_options, emoji, tag,
-        description, description_am, is_featured, is_sponsored, is_digital, digital_delivery_note,
-        affiliate_url, approval_status, seller_id, seller_name, seller_verified, seller_phone,
-        listing_type, negotiable, agreed_commission_rate, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+21 days'))`
-    )
-    .run(
-      slug,
-      title,
-      titleAm,
-      String(body.brand || storeName).trim(),
-      String(body.model || '').trim(),
-      `FE-${Date.now().toString().slice(-6)}`,
-      categorySlug,
-      String(body.subcategory || 'General').trim(),
-      priceEtb,
-      priceCurrency,
-      rawPriceAmount,
-      body.old_price_etb ? Number(body.old_price_etb) : null,
-      body.wholesale_price_etb ? Number(body.wholesale_price_etb) : null,
-      Math.max(1, Number(body.moq) || 1),
-      Math.max(0, Number(body.stock) || 10),
-      String(body.condition || 'Brand New'),
-      String(body.city || user.city || 'Addis Ababa').trim(),
-      String(body.country || user.country || 'Ethiopia').trim(),
-      body.origin_type === 'local' ? 'local' : 'global',
-      primaryImage,
-      JSON.stringify(specs),
-      String(body.delivery_options || 'Addis Ababa Courier & Regional Bus Cargo').trim(),
-      String(body.emoji || '📦').slice(0, 4),
-      String(body.tag || (isDigital ? 'Instant Download' : listingType === 'classified' ? 'Local Classified' : 'New Listing')).trim(),
-      description,
-      descriptionAm,
-      initialFeatured,
-      initialSponsored,
-      isDigital ? 1 : 0,
-      String(body.digital_delivery_note || '').trim(),
-      affiliateUrl,
-      approvalStatus,
-      user.id,
-      storeName,
-      user.seller_verified ? 1 : 0,
-      String(body.seller_phone || '').trim() || user.phone || SUPPORT_PHONE,
-      listingType,
-      negotiable,
-      agreedCommRate
-    );
+  let result: { lastInsertRowid: number | bigint };
+  try {
+    result = db
+      .prepare(
+        `INSERT INTO products (
+          slug, title, title_am, brand, model, sku, category_slug, subcategory,
+          department, subdepartment, city_origin, currency, attributes_json, source_type,
+          price_etb, price_currency, base_price_amount, old_price_etb, wholesale_price_etb, moq, stock,
+          condition, city, country, origin_type, image_url, specs_json, delivery_options, emoji, tag,
+          description, description_am, is_featured, is_sponsored, is_digital, digital_delivery_note,
+          affiliate_url, approval_status, seller_id, seller_name, seller_verified, seller_phone,
+          listing_type, negotiable, agreed_commission_rate, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+21 days'))`
+      )
+      .run(
+        slug,
+        title,
+        titleAm,
+        String(body.brand || storeName).trim(),
+        String(body.model || '').trim(),
+        `FE-${Date.now().toString().slice(-6)}`,
+        categorySlug,
+        resolvedSubdept,
+        resolvedDept,
+        resolvedSubdept,
+        cityOrigin,
+        priceCurrency,
+        JSON.stringify(attributesObj),
+        sourceType,
+        priceEtb,
+        priceCurrency,
+        rawPriceAmount,
+        body.old_price_etb ? Number(body.old_price_etb) : null,
+        body.wholesale_price_etb ? Number(body.wholesale_price_etb) : null,
+        Math.max(1, Number(body.moq) || 1),
+        Math.max(0, Number(body.stock) || 10),
+        String(body.condition || 'Brand New'),
+        cityRaw,
+        String(body.country || user.country || 'Ethiopia').trim(),
+        body.origin_type === 'local' ? 'local' : 'global',
+        primaryImage,
+        JSON.stringify(specs),
+        String(body.delivery_options || 'Addis Ababa Courier & Regional Bus Cargo').trim(),
+        String(body.emoji || '📦').slice(0, 4),
+        String(body.tag || (isDigital ? 'Instant Download' : listingType === 'classified' ? 'Local Classified' : 'New Listing')).trim(),
+        description,
+        descriptionAm,
+        initialFeatured,
+        initialSponsored,
+        isDigital ? 1 : 0,
+        String(body.digital_delivery_note || '').trim(),
+        affiliateUrl,
+        sourceType === 'demo_sample' ? 'pending' : approvalStatus,
+        user.id,
+        String(body.seller_name || storeName).trim(),
+        user.seller_verified ? 1 : 0,
+        String(body.seller_phone || '').trim() || (sourceType === 'demo_sample' ? '' : (user.phone || SUPPORT_PHONE)),
+        listingType,
+        negotiable,
+        agreedCommRate
+      );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Database insert failed.';
+    logAdminErrorServer({ operation: 'product_create_db', category: 'db', message: msg, actorEmail: user.email });
+    res.status(500).json({ error: `Failed to save listing to database: ${msg}` });
+    return;
+  }
 
   const productId = Number(result.lastInsertRowid);
   const insertImg = db.prepare(
@@ -2778,7 +2884,8 @@ app.post('/api/products', requireRole(['seller', 'admin']), (req: AuthedRequest,
       approval_status: approvalStatus,
     });
   }
-  res.status(201).json({ product: enrichProduct(created), approvalStatus });
+  runCatalogSyncJob();
+  res.status(201).json({ product: enrichProduct(created), approvalStatus: sourceType === 'demo_sample' ? 'pending' : approvalStatus });
 });
 
 app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedRequest, res) => {
@@ -2943,9 +3050,44 @@ app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedReq
       updates.push('category_slug = ?');
       params.push(b.category_slug.trim().slice(0, 80));
     }
-    if (typeof b.city === 'string' && b.city.trim()) {
-      updates.push('city = ?');
-      params.push(b.city.trim().slice(0, 80));
+  }
+  if (typeof b.department === 'string' && b.department.trim()) {
+    updates.push('department = ?');
+    params.push(b.department.trim().slice(0, 80));
+  }
+  if (typeof b.subdepartment === 'string' && b.subdepartment.trim()) {
+    updates.push('subdepartment = ?');
+    params.push(b.subdepartment.trim().slice(0, 80));
+    updates.push('subcategory = ?');
+    params.push(b.subdepartment.trim().slice(0, 80));
+  }
+  if (typeof b.city_origin === 'string' && b.city_origin.trim()) {
+    updates.push('city_origin = ?');
+    params.push(normalizeCityOrigin(b.city_origin.trim()));
+  }
+  if (typeof b.currency === 'string' && ['ETB', 'USD', 'EUR'].includes(b.currency.toUpperCase())) {
+    updates.push('currency = ?');
+    params.push(b.currency.toUpperCase());
+    updates.push('price_currency = ?');
+    params.push(b.currency.toUpperCase());
+  }
+  if (b.attributes_json !== undefined || b.attributes !== undefined) {
+    updates.push('attributes_json = ?');
+    params.push(JSON.stringify(parseAttributesObject(b.attributes_json ?? b.attributes ?? {})));
+  }
+  if (typeof b.source_type === 'string' && req.user!.role === 'admin') {
+    const allowedSources = new Set(['seller_direct', 'partner_approved', 'partner_import', 'jiji_approved', 'admin_manual', 'demo_sample']);
+    if (allowedSources.has(b.source_type.trim())) {
+      updates.push('source_type = ?');
+      params.push(b.source_type.trim());
+    }
+  }
+  if (typeof b.city === 'string' && b.city.trim()) {
+    updates.push('city = ?');
+    params.push(b.city.trim().slice(0, 80));
+    if (typeof b.city_origin !== 'string' || !b.city_origin.trim()) {
+      updates.push('city_origin = ?');
+      params.push(normalizeCityOrigin(b.city.trim()));
     }
   }
 
@@ -2955,7 +3097,14 @@ app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedReq
   }
 
   params.push(id);
-  db.prepare(`UPDATE products SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+  try {
+    db.prepare(`UPDATE products SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Database update failed.';
+    logAdminErrorServer({ operation: 'product_update_db', recordId: id, category: 'db', message: msg, actorEmail: req.user?.email });
+    res.status(500).json({ error: `Failed to update listing: ${msg}` });
+    return;
+  }
   const updated = db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Record<string, unknown>;
 
   if (newPriceEtb !== null && newPriceEtb !== Number(existing.price_etb)) {
@@ -2984,6 +3133,7 @@ app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedReq
     );
   }
 
+  runCatalogSyncJob();
   res.json({ product: enrichProduct(updated) });
 });
 
@@ -3000,10 +3150,18 @@ app.delete('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedRe
     res.status(403).json({ error: 'You can only delete your own listings.' });
     return;
   }
-  db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  try {
+    db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Delete failed.';
+    logAdminErrorServer({ operation: 'product_delete_db', recordId: id, category: 'db', message: msg, actorEmail: req.user?.email });
+    res.status(500).json({ error: `Failed to delete listing: ${msg}` });
+    return;
+  }
   if (req.user!.role === 'admin') {
     logAudit(req.user!, 'product_deleted', 'product', id, `Deleted listing "${existing.title}"`);
   }
+  runCatalogSyncJob();
   res.json({ ok: true });
 });
 
@@ -10592,6 +10750,11 @@ registerAutonomousOperationsRoutes(app, { requireRole });
 
 // OFFICIAL DOMAIN CONTROL CENTER (ethiofindit.com DNS, TLS, Redirects, Firebase & GSC Verification)
 registerDomainControlRoutes(app, { requireRole });
+
+// ADMIN-ONLY PROJECT FILES & WORKSPACE CENTER (Persistent Private Storage, Source Browser & Live Diagnostics)
+registerProjectFilesRoutes(app, { requireRole });
+
+// Catalog sync routes registered above /api/products/:id to prevent wildcard shadowing.
 
 // ===========================================================================
 // 8. TECHNICAL SEO: SITEMAP XML, ROBOTS.TXT & SSR META / JSON-LD INJECTION

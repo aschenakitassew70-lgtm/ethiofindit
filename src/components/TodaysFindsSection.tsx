@@ -24,6 +24,7 @@ interface TodaysFindsSectionProps {
   onSelectDepartment: (categorySlugsCsv: string, departmentSlug: string) => void;
   onSelectDiscovery: (item: DiscoveryItem) => void;
   onRegisterToSell: (suggestedTitle?: string) => void;
+  catalogVersion?: number;
 }
 
 const LOCATION_OPTIONS = ['All', 'Addis Ababa', 'Ethiopia', 'International', 'Digital'];
@@ -105,6 +106,7 @@ export function TodaysFindsSection({
   onSelectDepartment,
   onSelectDiscovery,
   onRegisterToSell,
+  catalogVersion = 0,
 }: TodaysFindsSectionProps) {
   const isAm = language === 'am';
   const activeDeptSlug = useMemo(
@@ -169,11 +171,11 @@ export function TodaysFindsSection({
 
   useEffect(() => {
     loadDepartments();
-  }, [loadDepartments]);
+  }, [loadDepartments, catalogVersion]);
 
   useEffect(() => {
     loadItems();
-  }, [loadItems]);
+  }, [loadItems, catalogVersion]);
 
   const currentDeptMeta = useMemo(
     () => departments.find((d) => d.department_slug === effectiveDeptSlug) || null,
@@ -204,7 +206,7 @@ export function TodaysFindsSection({
                 <span>{isAm ? 'የዛሬ ግኝቶች — በየቀኑ የሚታደስ' : "TODAY'S FINDS — UPDATED DAILY"}</span>
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0F291E] dark:bg-[#1C2D24] text-[#FAF8F3] text-[11px] font-mono font-bold tabular-nums whitespace-nowrap">
-                {items.length} / 10 DISCOVERIES
+                {items.length} LIVE DISCOVERIES
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4D5550] dark:text-[#98A69D] whitespace-nowrap">
                 <RefreshCw className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
@@ -268,7 +270,7 @@ export function TodaysFindsSection({
                         : 'bg-[#F0ECE2] dark:bg-[#24342C] text-[#5A635D] dark:text-[#98A69D]'
                     }`}
                   >
-                    {dept.approved_count}/10
+                    {dept.approved_count}
                   </span>
                 </button>
               );

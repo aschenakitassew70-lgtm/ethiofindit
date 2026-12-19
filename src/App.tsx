@@ -22,6 +22,13 @@ import {
 } from './lib/useFirestoreProducts';
 import { AdminConsole } from './components/AdminConsole';
 import { OwnerControlCenter } from './components/OwnerControlCenter';
+import { ProjectFilesCenter } from './components/ProjectFilesCenter';
+import { SubmitImportCenter, type SubmitImportTab } from './components/SubmitImportCenter';
+import {
+  dismissAdminWriteError,
+  subscribeAdminWriteErrors,
+  type AdminWriteErrorEvent,
+} from './lib/adminErrorBus';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
@@ -125,6 +132,7 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'sell',
   'owner',
   'admin',
+  'project-files',
   'money-radar',
   'launch',
   'arbaminch-addis',
@@ -281,6 +289,7 @@ function resolveOpportunitySlugFromPath(pathname: string): string | null {
 function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   const cleanSlug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
   if (cleanSlug === 'owner' || cleanSlug === 'owner-control') return 'owner';
+  if (cleanSlug === 'project-files' || cleanSlug === 'admin/project-files') return 'project-files';
   if (cleanSlug === 'admin/money-radar') return 'money-radar';
   if (cleanSlug === 'admin/growth-command') return 'growth-command';
   if (cleanSlug === 'ai-command' || cleanSlug === 'admin/ai-command') return 'ai-command';
@@ -424,12 +433,22 @@ export default function App() {
     body_am?: string;
   } | null>(null);
   const [clientOutreachOpen, setClientOutreachOpen] = useState(false);
+  const [submitImportOpen, setSubmitImportOpen] = useState(false);
+  const [submitImportTab, setSubmitImportTab] = useState<SubmitImportTab>('manual');
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  const [adminErrors, setAdminErrors] = useState<AdminWriteErrorEvent[]>([]);
   const [toast, setToast] = useState('');
   const [moneyRadarBadge, setMoneyRadarBadge] = useState(0);
   const [analyticsConsent, setAnalyticsConsentState] = useState<ConsentLevel>(() => getAnalyticsConsent());
   const [analyticsNoticeDismissed, setAnalyticsNoticeDismissed] = useState<boolean>(() =>
     hasAnalyticsConsentBannerBeenDismissed()
   );
+
+  useEffect(() => {
+    return subscribeAdminWriteErrors((events) => {
+      setAdminErrors(events);
+    });
+  }, []);
 
   // Personalization session & recommendations
   const [sessionId] = useState<string>(() => getAnalyticsSessionId());
@@ -1017,6 +1036,8 @@ export default function App() {
             ? '/'
             : nextTab === 'owner'
               ? '/owner'
+              : nextTab === 'project-files'
+                ? '/admin/project-files'
               : nextTab === 'money-radar'
                 ? '/admin/money-radar'
                 : nextTab === 'growth-command'
@@ -1251,6 +1272,7 @@ export default function App() {
           <>
         {activeTab === 'marketplace' && (
           <CatalogSection
+            catalogVersion={catalogVersion}
             products={products}
             categories={liveCategories}
             recommendedProducts={recommendedProducts}
@@ -1546,6 +1568,16 @@ export default function App() {
               fetchCategories();
             }}
             onOpenPolicy={openPolicy}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'project-files' && (
+          <ProjectFilesCenter
+            user={user}
+            authToken={authToken}
+            onOpenAuth={() => setAuthOpen(true)}
+            onBackToMarketplace={() => handleTabNavigate('marketplace')}
             onNotify={notify}
           />
         )}
@@ -2514,6 +2546,22 @@ export default function App() {
         onListingCreated={() => {
           fetchProducts();
           fetchCategories();
+          setCatalogVersion((v) => v + 1);
+        }}
+        onNotify={notify}
+      />
+
+      <SubmitImportCenter
+        open={submitImportOpen}
+        initialTab={submitImportTab}
+        user={user}
+        authToken={authToken}
+        onClose={() => setSubmitImportOpen(false)}
+        onOpenAuth={() => setAuthOpen(true)}
+        onCatalogUpdated={() => {
+          fetchProducts();
+          fetchCategories();
+          setCatalogVersion((v) => v + 1);
         }}
         onNotify={notify}
       />
@@ -2801,6 +2849,11 @@ export default function App() {
         onOpenGlobalIntelligence={() => setGlobalIntelligenceOpen(true)}
         onOpenLiveEarning={() => setLiveEarningOpen(true)}
         onOpenCustomize={() => setCustomizeModalOpen(true)}
+        catalogVersion={catalogVersion}
+        onOpenSubmitImport={(tab = 'manual') => {
+          setSubmitImportTab(tab);
+          setSubmitImportOpen(true);
+        }}
         onOpenSmartBargain={() => {
           if (products.length > 0) {
             handleOpenSmartBargain(products[0]);
@@ -2974,6 +3027,65 @@ export default function App() {
         onOpenAuth={() => setAuthOpen(true)}
         onNotify={notify}
       />
+
+      {adminErrors.length > 0 && (
+        <div
+          role="alert"
+          className="fixed bottom-32 md:bottom-20 right-4 z-50 w-[min(92vw,400px)] bg-rose-700 text-white rounded-xl shadow-2xl border border-rose-300/60 p-3.5 space-y-2 text-xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-rose-100 font-bold">
+                Write / API Error · {adminErrors[0].source}
+              </p>
+              <p className="font-semibold leading-snug mt-0.5 break-words">
+                {adminErrors[0].message}
+              </p>
+              <p className="text-[10px] font-mono text-rose-100/90 mt-0.5 truncate">
+                {adminErrors[0].method} {adminErrors[0].endpoint}
+                {adminErrors[0].status ? ` · HTTP ${adminErrors[0].status}` : ''}
+                {adminErrors[0].details ? ` · ${adminErrors[0].details}` : ''}
+                {' · '}
+                {new Date(adminErrors[0].timestamp).toLocaleTimeString()}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissAdminWriteError(adminErrors[0].id)}
+              aria-label="Dismiss error alert"
+              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] font-bold shrink-0"
+            >
+              ×
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/20">
+            <span className="text-[10px] font-mono opacity-90">
+              {adminErrors.length} error{adminErrors.length === 1 ? '' : 's'} logged
+            </span>
+            <div className="flex items-center gap-2">
+              {user?.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmitImportTab('health');
+                    setSubmitImportOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded bg-white text-rose-800 text-[10px] font-bold hover:brightness-95"
+                >
+                  Open Health Log
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => dismissAdminWriteError(adminErrors[0].id)}
+                className="px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

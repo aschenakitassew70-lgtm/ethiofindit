@@ -21,6 +21,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import {
+  FINDIT_DEPARTMENTS,
+  FINDIT_SOURCE_TYPES,
+  formatSourceTypeLabel,
+  normalizeCityOrigin,
+  parseAttributesObject,
+  resolveDepartmentFromCategorySlug,
+} from '../lib/catalogSchema';
 import { COPY, formatMoney, formatPriceOrCall, getSafeImageUrl, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { Category, CurrencyCode, LanguageCode, MarketplaceUser, Product } from '../types/marketplace';
 import { BusinessNewsFeedSection } from './BusinessNewsFeedSection';
@@ -100,6 +108,7 @@ interface CatalogSectionProps {
   onOpenOpportunityEngine?: () => void;
   onOpenMoneyBridge?: () => void;
   onOpenFirstMoney?: () => void;
+  catalogVersion?: number;
 }
 
 const INTERACTIVE_CATEGORY_TABS: Array<{ label: string; slug: string }> = [
@@ -172,10 +181,15 @@ export function CatalogSection({
   onOpenOpportunityEngine,
   onOpenMoneyBridge,
   onOpenFirstMoney,
+  catalogVersion = 0,
 }: CatalogSectionProps) {
   const t = COPY[language];
   const isAm = language === 'am';
   const [showFilters, setShowFilters] = useState(false);
+  const [departmentFilter, setDepartmentFilter] = useState<string>('All');
+  const [subdepartmentFilter, setSubdepartmentFilter] = useState<string>('All');
+  const [currencyFilter, setCurrencyFilter] = useState<string>('All');
+  const [sourceTypeFilter, setSourceTypeFilter] = useState<string>('All');
   const [craftImgFailed, setCraftImgFailed] = useState(false);
   const [showcaseTab, setShowcaseTab] = useState<'verified' | 'newest'>('verified');
   const [spotlightTab, setSpotlightTab] = useState<'mobility' | 'market' | 'provenance' | 'feed'>('mobility');
@@ -333,6 +347,32 @@ export function CatalogSection({
     [products, compareIds]
   );
 
+  const availableSubdepartments = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of products) {
+      const dept = p.department || resolveDepartmentFromCategorySlug(p.category_slug);
+      if (departmentFilter !== 'All' && dept !== departmentFilter) continue;
+      const sub = (p.subdepartment || p.subcategory || '').trim();
+      if (sub) set.add(sub);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [products, departmentFilter]);
+
+  const liveFilterCounts = useMemo(() => {
+    const deptCounts: Record<string, number> = {};
+    const cityCounts: Record<string, number> = {};
+    const sourceCounts: Record<string, number> = {};
+    for (const p of products) {
+      const dept = p.department || resolveDepartmentFromCategorySlug(p.category_slug);
+      deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+      const city = normalizeCityOrigin(p.city_origin || p.city);
+      cityCounts[city] = (cityCounts[city] || 0) + 1;
+      const src = (p.source_type || 'seller_direct').trim();
+      sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+    }
+    return { deptCounts, cityCounts, sourceCounts };
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const maxEtb = maxUsdTier ? maxUsdTier * (rates.USD || 125) : null;
     return products.filter((p) => {
@@ -342,9 +382,27 @@ export function CatalogSection({
       if (originFilter === 'wholesale' && !p.wholesale_price_etb && p.moq <= 1) return false;
       if (originFilter === 'digital' && !p.is_digital) return false;
       if (maxEtb !== null && p.price_etb > maxEtb) return false;
+      const dept = p.department || resolveDepartmentFromCategorySlug(p.category_slug);
+      if (departmentFilter !== 'All' && dept !== departmentFilter) return false;
+      const sub = (p.subdepartment || p.subcategory || 'General').trim();
+      if (subdepartmentFilter !== 'All' && sub !== subdepartmentFilter) return false;
+      const cur = (p.currency || p.price_currency || 'ETB').toUpperCase();
+      if (currencyFilter !== 'All' && cur !== currencyFilter.toUpperCase()) return false;
+      const src = (p.source_type || 'seller_direct').trim();
+      if (sourceTypeFilter !== 'All' && src !== sourceTypeFilter) return false;
       return true;
     });
-  }, [products, originFilter, wishlistIds, maxUsdTier, rates.USD]);
+  }, [
+    products,
+    originFilter,
+    wishlistIds,
+    maxUsdTier,
+    rates.USD,
+    departmentFilter,
+    subdepartmentFilter,
+    currencyFilter,
+    sourceTypeFilter,
+  ]);
 
   const activeCategoryLabel = useMemo(() => {
     if (selectedCategory === 'All') return '';
@@ -1175,27 +1233,63 @@ export function CatalogSection({
           </div>
         </div>
 
-        {/* Expandable Advanced Filter Row */}
+        {/* Expandable Advanced Filter Row — All 13 Canonical Listing Columns */}
         {showFilters && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 p-4 bg-white dark:bg-[#131B17] border border-[#E3DDD0] dark:border-[#24342C] rounded-2xl shadow-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-white dark:bg-[#131B17] border border-[#E3DDD0] dark:border-[#24342C] rounded-2xl shadow-xs">
             <div>
               <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
-                Ethiopian City / Hub
+                Department (11 Canonical)
+              </label>
+              <select
+                value={departmentFilter}
+                onChange={(e) => {
+                  setDepartmentFilter(e.target.value);
+                  setSubdepartmentFilter('All');
+                }}
+                aria-label="Filter by department"
+                className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
+              >
+                <option value="All">All Departments ({products.length})</option>
+                {FINDIT_DEPARTMENTS.map((d) => (
+                  <option key={d.key} value={d.label}>
+                    {isAm ? d.labelAm : d.label} ({liveFilterCounts.deptCounts[d.label] ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
+                Subdepartment
+              </label>
+              <select
+                value={subdepartmentFilter}
+                onChange={(e) => setSubdepartmentFilter(e.target.value)}
+                aria-label="Filter by subdepartment"
+                className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
+              >
+                <option value="All">All Subdepartments</option>
+                {availableSubdepartments.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
+                City Origin
               </label>
               <select
                 value={cityFilter}
                 onChange={(e) => onCityFilterChange(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
               >
-                <option value="All">All Cities</option>
-                <option value="Addis Ababa">Addis Ababa</option>
-                <option value="Arba Minch">Arba Minch</option>
-                <option value="Hawassa">Hawassa</option>
-                <option value="Bahir Dar">Bahir Dar</option>
-                <option value="Adama">Adama</option>
-                <option value="Dire Dawa">Dire Dawa</option>
-                <option value="Mekelle">Mekelle</option>
-                <option value="Jimma">Jimma</option>
+                <option value="All">All Cities ({products.length})</option>
+                {['Arba Minch', 'Addis Ababa', 'Hawassa', 'Bahir Dar', 'Adama', 'Dire Dawa', 'Mekelle', 'Jimma', 'Gondar'].map((c) => (
+                  <option key={c} value={c}>
+                    {c} ({liveFilterCounts.cityCounts[c] ?? 0})
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1212,33 +1306,70 @@ export function CatalogSection({
                 <option value="Like New">Like New</option>
                 <option value="Refurbished">Refurbished</option>
                 <option value="Used - Good">Used - Good</option>
+                <option value="Ready to Move">Ready to Move</option>
               </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
-                Min Price (ETB)
+                Source Type
               </label>
-              <input
-                type="number"
-                min={0}
-                value={minPriceEtb}
-                onChange={(e) => onMinPriceChange?.(e.target.value)}
-                placeholder="e.g. 500"
-                className="w-full px-3 py-2 text-xs font-mono bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
-              />
+              <select
+                value={sourceTypeFilter}
+                onChange={(e) => setSourceTypeFilter(e.target.value)}
+                aria-label="Filter by source type"
+                className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
+              >
+                <option value="All">All Sources</option>
+                {FINDIT_SOURCE_TYPES.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label} ({liveFilterCounts.sourceCounts[s.value] ?? 0})
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
-                Max Price (ETB)
+                Listing Currency
               </label>
-              <input
-                type="number"
-                min={0}
-                value={maxPriceEtb}
-                onChange={(e) => onMaxPriceChange?.(e.target.value)}
-                placeholder="e.g. 50000"
-                className="w-full px-3 py-2 text-xs font-mono bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
-              />
+              <select
+                value={currencyFilter}
+                onChange={(e) => setCurrencyFilter(e.target.value)}
+                aria-label="Filter by currency"
+                className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
+              >
+                <option value="All">All Currencies</option>
+                <option value="ETB">ETB</option>
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
+                  Min ETB
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={minPriceEtb}
+                  onChange={(e) => onMinPriceChange?.(e.target.value)}
+                  placeholder="500"
+                  className="w-full px-2.5 py-2 text-xs font-mono bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
+                  Max ETB
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={maxPriceEtb}
+                  onChange={(e) => onMaxPriceChange?.(e.target.value)}
+                  placeholder="50000"
+                  className="w-full px-2.5 py-2 text-xs font-mono bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
+                />
+              </div>
             </div>
             <div className="flex items-end">
               <button
@@ -1250,6 +1381,10 @@ export function CatalogSection({
                   onMaxUsdTierChange(null);
                   onCityFilterChange('All');
                   onConditionFilterChange('All');
+                  setDepartmentFilter('All');
+                  setSubdepartmentFilter('All');
+                  setCurrencyFilter('All');
+                  setSourceTypeFilter('All');
                   onMinPriceChange?.('');
                   onMaxPriceChange?.('');
                   onVerifiedOnlyChange?.(false);
@@ -1351,6 +1486,7 @@ export function CatalogSection({
 
       {/* Live Daily Discovery Engine ("TODAY'S FINDS — UPDATED DAILY") inside EVERY category */}
       <TodaysFindsSection
+        catalogVersion={catalogVersion}
         selectedCategory={selectedCategory}
         language={language}
         currency={currency}
@@ -1747,13 +1883,13 @@ function ProductCard({
         </div>
       </div>
 
-      <div className="p-4 flex flex-col flex-1 gap-2.5">
+      <div className="p-4 flex flex-col flex-1 gap-2">
         <div className="flex items-center justify-between gap-2 text-xs text-[#5A635D] dark:text-[#A9B4AD]">
-          <span className="truncate uppercase tracking-wider text-[11px] font-medium">
-            {product.category_name || product.category_slug}
-            {product.tag ? ` · ${product.tag}` : isFeatured ? ' · Featured' : ''}
+          <span className="truncate uppercase tracking-wider text-[10px] font-semibold">
+            #{product.id} · {product.department || resolveDepartmentFromCategorySlug(product.category_slug)}
+            {(product.subdepartment || product.subcategory) ? ` / ${product.subdepartment || product.subcategory}` : ''}
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5A635D] dark:text-[#A9B4AD] shrink-0">
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#5A635D] dark:text-[#A9B4AD] shrink-0">
             <Clock className="w-3 h-3 shrink-0" />
             <span>{getTimeAgo(product.created_at, language)}</span>
           </span>
@@ -1766,6 +1902,43 @@ function ProductCard({
           {displayTitle}
         </h3>
 
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium">
+          {product.condition && (
+            <span className="px-2 py-0.5 rounded bg-[#F3EFE6] dark:bg-[#1C2822] text-[#2B332E] dark:text-[#C5D0C9]">
+              {product.condition}
+            </span>
+          )}
+          <span className="px-2 py-0.5 rounded bg-[#C59B38]/12 text-[#8B6816] dark:text-[#E2BC5B]">
+            {formatSourceTypeLabel(product.source_type)}
+          </span>
+          {product.currency && product.currency !== 'ETB' && (
+            <span className="px-1.5 py-0.5 rounded bg-[#0F291E]/10 dark:bg-white/10 font-mono text-[#0F291E] dark:text-[#FAF8F3]">
+              {product.currency}
+            </span>
+          )}
+        </div>
+
+        {(() => {
+          const parsedAttrs =
+            product.attributes && Object.keys(product.attributes).length > 0
+              ? product.attributes
+              : parseAttributesObject(product.attributes_json);
+          const attrEntries = Object.entries(parsedAttrs).slice(0, 3);
+          if (attrEntries.length === 0) return null;
+          return (
+            <div className="flex flex-wrap gap-1 text-[10px] text-[#4D5550] dark:text-[#A9B4AD]">
+              {attrEntries.map(([k, v]) => (
+                <span
+                  key={k}
+                  className="px-1.5 py-0.5 rounded border border-[#E6E1D6] dark:border-[#24342C] bg-[#FAF8F3] dark:bg-[#0D1410] truncate max-w-[165px]"
+                >
+                  <span className="font-semibold text-[#161A18] dark:text-[#FAF8F3]">{k}:</span> {String(v)}
+                </span>
+              ))}
+            </div>
+          );
+        })()}
+
         <div className="flex items-center justify-between gap-2 text-xs text-[#4D5550] dark:text-[#A9B4AD]">
           <span className="inline-flex items-center gap-1.5 truncate">
             {product.origin_type === 'global' ? (
@@ -1773,7 +1946,7 @@ function ProductCard({
             ) : (
               <MapPin className="w-3.5 h-3.5 shrink-0 text-[#9E7823] dark:text-[#E2BC5B]" />
             )}
-            <span className="truncate">{locationLabel}</span>
+            <span className="truncate">{product.city_origin || locationLabel}</span>
           </span>
           {(product.seller_verified || exportMeta.isLuxuryExport) ? (
             <span
@@ -1795,6 +1968,17 @@ function ProductCard({
             </span>
           )}
         </div>
+
+        {(product.seller_name || product.seller_phone) && (
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#5A635D] dark:text-[#A9B4AD]">
+            <span className="truncate font-medium">
+              {product.seller_name || 'Seller'}
+            </span>
+            {product.seller_phone && (
+              <span className="font-mono text-[10px] shrink-0">{product.seller_phone}</span>
+            )}
+          </div>
+        )}
 
         {/* Tiered Wholesale Volume Pricing Calculator */}
         {hasVolumeTiers && (
