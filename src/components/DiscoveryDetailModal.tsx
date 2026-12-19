@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { formatMoney } from '../lib/i18n';
+import { formatMoney, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { DiscoveryItem } from '../types/discovery';
 import type { CurrencyCode, LanguageCode } from '../types/marketplace';
 
@@ -75,7 +75,7 @@ export function DiscoveryDetailModal({
   };
 
   const handleShare = async () => {
-    const shareUrl = `${window.location.origin}/discovery/${encodeURIComponent(item.slug)}`;
+    const shareUrl = `${CANONICAL_SITE_URL}/discovery/${encodeURIComponent(item.slug)}`;
     if (navigator.share) {
       try {
         await navigator.share({

@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { formatMoney, openDirectChat } from '../lib/i18n';
+import { formatMoney, openDirectChat, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { CurrencyCode, MarketplaceUser, Product } from '../types/marketplace';
 
 interface MarketingPortalProps {
@@ -77,8 +77,8 @@ export function MarketingPortal({
 
   const activeProduct = selectedProduct || products[0];
   const shareUrl = activeProduct
-    ? `${window.location.origin}/?product=${activeProduct.id}`
-    : window.location.origin;
+    ? `${CANONICAL_SITE_URL}/?product=${activeProduct.id}`
+    : CANONICAL_SITE_URL;
 
   const priceFormatted = activeProduct ? formatMoney(activeProduct.price_etb, currency, rates) : '0 ETB';
 
@@ -96,7 +96,7 @@ export function MarketingPortal({
   useEffect(() => {
     if (activeProduct) {
       const pStr = formatMoney(activeProduct.price_etb, currency, rates);
-      const url = `${window.location.origin}/?product=${activeProduct.id}`;
+      const url = `${CANONICAL_SITE_URL}/?product=${activeProduct.id}`;
       setCaptionEn(`🔥 Check out "${activeProduct.title}" on FINDIT ETHIO! Only ${pStr}. Fast delivery in Addis Ababa & Ethiopia. Order now: ${url}`);
       setCaptionAm(`🔥 በ FINDIT ETHIO ላይ "${activeProduct.title}" በእጅዎ ይግዙ! ዋጋው ${pStr} ብቻ። ፈጣን የማድረስ አገልግሎት አለ። ይዘዙ: ${url}`);
     }

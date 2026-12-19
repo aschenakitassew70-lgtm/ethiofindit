@@ -255,15 +255,25 @@ export async function runLiveDomainVerification(): Promise<Record<string, unknow
   ]);
 
   const nsJoined = apexNs.values.join(' ').toLowerCase();
-  const usesParkingNs = KNOWN_PARKING_NS.some((ns) => nsJoined.includes(ns));
+  const apexIpSet = new Set(apexA.values);
+  const wwwCnameJoined = wwwCname.values.join(' ').toLowerCase();
+  const usesVercel =
+    apexIpSet.has('76.76.21.21') ||
+    wwwCnameJoined.includes('vercel-dns.com') ||
+    wwwA.values.some((ip) => ip.startsWith('66.33.60.'));
+  const usesParkingNs = !usesVercel && KNOWN_PARKING_NS.some((ns) => nsJoined.includes(ns));
   const hasGoogleVerificationTxt = apexTxt.values.some((t) => /google-site-verification=/i.test(t));
 
-  // 2. Live TLS & Redirect probes
-  const [apexTls, wwwTls, wwwHttpsHead, apexHttpHead] = await Promise.all([
+  // 2. Live TLS & Redirect probes (including live API & SEO reachability on the production host)
+  const [apexTls, wwwTls, apexHttpsHead, wwwHttpsHead, apexHttpHead, liveApiRes, liveSitemapRes, liveRobotsRes] = await Promise.all([
     probeTls(apex),
     probeTls(www),
+    probeHttpHead(`https://${apex}/`),
     probeHttpHead(`https://${www}/`),
     probeHttpHead(`http://${apex}/`),
+    probeHttpHead(`https://${www}/api/status`),
+    probeHttpHead(`https://${www}/sitemap.xml`),
+    probeHttpHead(`https://${www}/robots.txt`),
   ]);
 
   // 3. Firebase config inspection
@@ -295,23 +305,37 @@ export async function runLiveDomainVerification(): Promise<Record<string, unknow
   const detailRes = sampleProductId ? await localGet(`/api/products/${sampleProductId}`) : { status: 0, body: '' };
   const sitemapHasDomain = sitemapRes.status === 200 && sitemapRes.body.includes(`https://${apex}`);
   const robotsHasSitemap = robotsRes.status === 200 && robotsRes.body.toLowerCase().includes('sitemap:');
+  const liveApexRedirectsToWww =
+    (apexHttpsHead.status === 301 || apexHttpsHead.status === 308) &&
+    (apexHttpsHead.location || '').includes(`https://${www}`);
+  const liveBackendConnected = liveApiRes.status === 200;
 
   // 5. Honest errors & recommended corrective actions
   const errors: string[] = [];
   const actions: string[] = [];
 
-  if (usesParkingNs || (!hasGoogleVerificationTxt && !apexTls.reachable)) {
-    errors.push(`${apex} currently resolves to ${apexA.values.join(', ') || 'no IP'} on ${apexNs.values.join(', ') || 'unknown NS'} (registrar/parking DNS, not yet mapped to Google Cloud Run / Firebase Hosting).`);
-    actions.push(`Map custom domain ${apex} and ${www} inside Google Cloud Console → Cloud Run → Domain Mappings (region europe-west2) or Firebase Hosting. Copy the exact DNS TXT, A/AAAA, and CNAME records Google displays for your domain — do not use placeholder IPs.`);
-    actions.push(`Enter those exact Google-issued DNS records at your domain DNS provider (${apexNs.values[0] || 'registrar DNS panel'}).`);
+  if (usesParkingNs) {
+    errors.push(`${apex} currently resolves to ${apexA.values.join(', ') || 'no IP'} on ${apexNs.values.join(', ') || 'unknown NS'} (registrar/parking DNS).`);
+    actions.push(`Map custom domain ${apex} and ${www} to your live production host and update DNS records at ${apexNs.values[0] || 'your registrar'}.`);
+  } else if (usesVercel && !liveBackendConnected) {
+    errors.push(`${apex} is LIVE on Vercel (SSL valid until ${apexTls.valid_to || 'unknown'}), but /api/status returned HTTP ${liveApiRes.status || 'ERR'} — static frontend only, backend Express API is not proxied yet.`);
+    actions.push(`Add a Vercel rewrite rule forwarding /api/*, /sitemap.xml, /robots.txt, and /feed.xml to your deployed backend URL, OR map ${apex} directly to Google Cloud Run (europe-west2) so the full marketplace API & database work on the live domain.`);
+  }
+  if (liveApexRedirectsToWww) {
+    errors.push(`Canonical direction mismatch: https://${apex}/ redirects (${apexHttpsHead.status}) to https://${www}/ instead of www redirecting to apex.`);
+    actions.push(`In Vercel → Project Settings → Domains, set ${apex} as the Primary domain so ${www} redirects to ${apex}.`);
   }
   if (!apexTls.reachable || !apexTls.authorized) {
     errors.push(`HTTPS/SSL certificate for ${apex} is not yet reachable/verified (${apexTls.error || 'unverified'}).`);
-    actions.push(`Once DNS records point to Cloud Run / Firebase Hosting, Google automatically provisions and renews the managed TLS certificate.`);
+    actions.push(`Once DNS records point to your host, managed TLS certificate provisioning runs automatically.`);
   }
   if (!wwwCname.ok || wwwCname.values.length === 0) {
     errors.push(`${www} has no CNAME record configured (currently A: ${wwwA.values.join(', ') || 'none'}).`);
-    actions.push(`Configure the exact CNAME record provided by your Google Cloud / Firebase domain mapping console for ${www}.`);
+    actions.push(`Configure the exact CNAME record provided by your hosting provider for ${www}.`);
+  }
+  if (liveSitemapRes.status !== 200 || liveRobotsRes.status !== 200) {
+    errors.push(`Live SEO endpoints need attention: /sitemap.xml -> HTTP ${liveSitemapRes.status || 'ERR'}, /robots.txt -> HTTP ${liveRobotsRes.status || 'ERR'}.`);
+    actions.push(`Proxy /sitemap.xml and /robots.txt to the backend server or redeploy with public/robots.txt and dynamic sitemap routing.`);
   }
   if (!cfg.firebase_auth_domain_apex_confirmed || !cfg.firebase_auth_domain_www_confirmed) {
     errors.push(`Firebase Authentication Authorized Domains confirmation pending for ${apex} / ${www}.`);
@@ -322,24 +346,33 @@ export async function runLiveDomainVerification(): Promise<Record<string, unknow
     actions.push(`Verify ${apex} in Google Search Console, paste the verification token below to auto-inject the meta tag, and submit https://${apex}/sitemap.xml.`);
   }
 
-  const dnsStatus = !usesParkingNs && apexA.ok && apexA.values.length > 0 && hasGoogleVerificationTxt
-    ? 'verified'
-    : usesParkingNs
-      ? 'parked_not_connected'
-      : 'pending_dns';
+  const dnsStatus = usesVercel
+    ? (liveBackendConnected ? 'verified_vercel_fullstack' : 'live_vercel_static_only')
+    : (!usesParkingNs && apexA.ok && apexA.values.length > 0 && hasGoogleVerificationTxt
+      ? 'verified'
+      : usesParkingNs
+        ? 'parked_not_connected'
+        : 'pending_dns');
   const sslStatus = apexTls.reachable && apexTls.authorized ? 'active' : 'pending_provisioning';
   const redirectStatus = (wwwHttpsHead.status === 301 || wwwHttpsHead.status === 308) && (wwwHttpsHead.location || '').includes(`https://${apex}`)
     ? 'verified'
-    : 'pending_domain_connection';
+    : liveApexRedirectsToWww
+      ? 'apex_redirects_to_www'
+      : 'pending_domain_connection';
   const firebaseStatus = cfg.firebase_auth_domain_apex_confirmed && cfg.firebase_auth_domain_www_confirmed
     ? 'confirmed'
     : 'action_required';
-  const seoStatus = sitemapHasDomain && robotsHasSitemap && (getGscVerificationToken() || hasGoogleVerificationTxt)
+  const seoStatus = sitemapHasDomain && robotsHasSitemap && liveSitemapRes.status === 200 && liveRobotsRes.status === 200 && (getGscVerificationToken() || hasGoogleVerificationTxt)
     ? 'verified'
     : sitemapHasDomain && robotsHasSitemap
-      ? 'ready_pending_gsc_verification'
+      ? (liveSitemapRes.status === 200 ? 'ready_pending_gsc_verification' : 'local_ready_live_404')
       : 'attention_needed';
-  const connectionStatus = dnsStatus === 'verified' && sslStatus === 'active' ? 'live' : 'awaiting_external_dns';
+  const connectionStatus =
+    apexTls.reachable && apexTls.authorized && liveBackendConnected
+      ? 'live'
+      : apexTls.reachable && apexTls.authorized
+        ? 'live_frontend_api_pending'
+        : 'awaiting_external_dns';
 
   const report = {
     checked_at: new Date().toISOString(),
@@ -354,6 +387,7 @@ export async function runLiveDomainVerification(): Promise<Record<string, unknow
     dns: {
       apex: { host: apex, A: apexA, AAAA: apexAAAA, CNAME: apexCname, TXT: apexTxt, NS: apexNs },
       www: { host: www, A: wwwA, AAAA: wwwAAAA, CNAME: wwwCname, TXT: wwwTxt },
+      uses_vercel_dns: usesVercel,
       uses_parking_nameservers: usesParkingNs,
       has_google_verification_txt: hasGoogleVerificationTxt,
     },
@@ -362,10 +396,13 @@ export async function runLiveDomainVerification(): Promise<Record<string, unknow
       www: wwwTls,
     },
     redirects: {
+      apex_https_probe: apexHttpsHead,
       www_https_probe: wwwHttpsHead,
       apex_http_probe: apexHttpHead,
       app_middleware_active: true,
-      note: 'Express 301 redirect middleware is active for ethiofindit.com (HTTP→HTTPS) and www.ethiofindit.com (→apex). Preview/localhost hosts are excluded.',
+      note: liveApexRedirectsToWww
+        ? `Live host currently redirects https://${apex}/ (${apexHttpsHead.status}) → https://${www}/. Set ${apex} as primary in Vercel to align with canonical SEO.`
+        : 'Express 301 redirect middleware is active for ethiofindit.com (HTTP→HTTPS) and www.ethiofindit.com (→apex). Preview/localhost hosts are excluded.',
     },
     firebase: {
       project_id: firebaseCfg.projectId || cfg.firebase_project_id,
@@ -381,16 +418,20 @@ export async function runLiveDomainVerification(): Promise<Record<string, unknow
       sitemap_uses_canonical_domain: sitemapHasDomain,
       robots_status: robotsRes.status,
       robots_has_sitemap: robotsHasSitemap,
+      live_api_status: liveApiRes.status,
+      live_sitemap_status: liveSitemapRes.status,
+      live_robots_status: liveRobotsRes.status,
     },
     production_checks: [
-      { key: 'dns', label: 'Domain DNS Verification', status: dnsStatus === 'verified' ? 'pass' : 'action_required', detail: dnsStatus === 'verified' ? 'Verified Google hosting DNS' : `Currently points to ${apexA.values.join(', ') || 'none'} (${apexNs.values.join(', ') || 'no NS'})` },
+      { key: 'dns', label: 'Domain DNS Verification', status: dnsStatus === 'verified' || dnsStatus === 'verified_vercel_fullstack' ? 'pass' : 'action_required', detail: usesVercel ? `Live on Vercel (${apexA.values.join(', ')}) · /api/status HTTP ${liveApiRes.status || 'ERR'}` : (dnsStatus === 'verified' ? 'Verified Google hosting DNS' : `Currently points to ${apexA.values.join(', ') || 'none'} (${apexNs.values.join(', ') || 'no NS'})`) },
       { key: 'ssl', label: 'HTTPS / SSL Certificate', status: sslStatus === 'active' ? 'pass' : 'action_required', detail: sslStatus === 'active' ? `Valid until ${apexTls.valid_to}` : `Pending DNS connection (${apexTls.error || 'not reachable'})` },
-      { key: 'www_redirect', label: 'WWW → Apex 301 Redirect', status: redirectStatus === 'verified' ? 'pass' : 'configured_locally', detail: redirectStatus === 'verified' ? 'Live 301 verified' : 'Middleware active in server.ts; awaits live DNS' },
+      { key: 'www_redirect', label: 'WWW ↔ Apex Canonical Redirect', status: redirectStatus === 'verified' ? 'pass' : (liveApexRedirectsToWww ? 'warn' : 'configured_locally'), detail: redirectStatus === 'verified' ? 'Live 301 verified' : (liveApexRedirectsToWww ? `Live apex currently ${apexHttpsHead.status} → www.ethiofindit.com` : 'Middleware active in server.ts; awaits live DNS') },
+      { key: 'live_api_proxy', label: 'Live Domain Backend API (/api/status)', status: liveBackendConnected ? 'pass' : 'action_required', detail: liveBackendConnected ? 'Live domain connected to backend API' : `https://${www}/api/status returned HTTP ${liveApiRes.status || 'ERR'} (static build only; configure proxy or map to Cloud Run)` },
       { key: 'firebase_auth', label: 'Firebase Authorized Domains', status: firebaseStatus === 'confirmed' ? 'pass' : 'action_required', detail: firebaseStatus === 'confirmed' ? 'Confirmed in Admin' : 'Add ethiofindit.com & www.ethiofindit.com in Firebase Console' },
       { key: 'marketplace', label: 'Marketplace Browsing (/api/products)', status: healthRes.status === 200 && prodRes.status === 200 && productsCount > 0 ? 'pass' : 'fail', detail: `${productsCount} live products served (HTTP ${prodRes.status})` },
       { key: 'product_detail', label: 'Product Detail Route', status: detailRes.status === 200 ? 'pass' : 'warn', detail: `Sample product #${sampleProductId ?? 'n/a'} HTTP ${detailRes.status}` },
       { key: 'categories', label: 'Categories & Currency Support', status: catRes.status === 200 ? 'pass' : 'fail', detail: `Categories API HTTP ${catRes.status}` },
-      { key: 'sitemap_robots', label: 'Sitemap & Robots.txt', status: sitemapHasDomain && robotsHasSitemap ? 'pass' : 'warn', detail: `/sitemap.xml HTTP ${sitemapRes.status} (canonical=${sitemapHasDomain}) · /robots.txt HTTP ${robotsRes.status}` },
+      { key: 'sitemap_robots', label: 'Sitemap & Robots.txt', status: sitemapHasDomain && robotsHasSitemap && liveSitemapRes.status === 200 && liveRobotsRes.status === 200 ? 'pass' : 'warn', detail: `Backend: sitemap ${sitemapRes.status} / robots ${robotsRes.status} · Live: sitemap ${liveSitemapRes.status || 'ERR'} / robots ${liveRobotsRes.status || 'ERR'}` },
       { key: 'gsc', label: 'Google Search Console Verification', status: getGscVerificationToken() || hasGoogleVerificationTxt ? 'pass' : 'action_required', detail: getGscVerificationToken() || hasGoogleVerificationTxt ? 'Verification token active' : 'Token not yet entered' },
       { key: 'mobile_responsive', label: 'Mobile Responsive Viewport', status: 'pass', detail: 'index.html viewport meta & responsive Tailwind layout intact' },
     ],

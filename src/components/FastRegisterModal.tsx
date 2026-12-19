@@ -21,7 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
-import { ADMIN_PHONE_LOCAL, SUPPORT_PHONE } from '../lib/i18n';
+import { ADMIN_PHONE_LOCAL, SUPPORT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { MarketplaceUser } from '../types/marketplace';
 
 export type FastRegisterRole = 'seller' | 'exporter' | 'promoter';
@@ -136,7 +136,7 @@ export function FastRegisterModal({
           if (loginRes.ok) {
             const randSuffix = Math.floor(1000 + Math.random() * 9000);
             const generatedId = `FE-PRO-2026-${randSuffix}`;
-            const origin = typeof window !== 'undefined' ? window.location.origin : 'https://findit-ethio.ai.studio';
+            const origin = CANONICAL_SITE_URL;
             const promoLink = `${origin}/?ref=${generatedId}`;
             setActivatedProfile({
               user: loginData.user,
@@ -155,7 +155,7 @@ export function FastRegisterModal({
 
       const randSuffix = Math.floor(1000 + Math.random() * 9000);
       const generatedId = role === 'promoter' ? `FE-PRO-2026-${randSuffix}` : `FE-SLR-2026-${randSuffix}`;
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://findit-ethio.ai.studio';
+      const origin = CANONICAL_SITE_URL;
       const promoLink = `${origin}/?ref=${generatedId}`;
 
       setActivatedProfile({

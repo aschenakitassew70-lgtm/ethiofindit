@@ -1,3 +1,4 @@
+import { CANONICAL_SITE_URL } from '../lib/i18n';
 import {
   CheckCircle2,
   ExternalLink,
@@ -97,7 +98,7 @@ export function SeoPerformanceDashboard({ authToken, onNotify }: SeoPerformanceD
     );
   }
 
-  const baseUrl = window.location.origin;
+  const baseUrl = CANONICAL_SITE_URL;
 
   return (
     <div className="space-y-6">

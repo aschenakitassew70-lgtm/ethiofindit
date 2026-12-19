@@ -210,7 +210,7 @@ export async function scoutPublicProductUrl(
     const timeout = setTimeout(() => controller.abort(), 8000);
     const res = await fetch(targetUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'FINDIT-OMNIVERSE-Scout/1.0 (+https://findit-ethio.ai.studio)' },
+      headers: { 'User-Agent': 'FINDIT-OMNIVERSE-Scout/1.0 (+https://ethiofindit.com)' },
     });
     clearTimeout(timeout);
 

@@ -9,6 +9,8 @@ import { AdminOkxPrivateDesk } from './AdminOkxPrivateDesk';
 import { ContinuousWorkforceControl } from './ContinuousWorkforceControl';
 import { AutonomousOperationsPortal } from './AutonomousOperationsPortal';
 import { DomainControlCenter } from './DomainControlCenter';
+import { VisualPortalsDirectory } from './VisualPortalsDirectory';
+import type { ActiveTab } from './TopBar';
 import type {
   AuditLogEntry,
   Category,
@@ -44,6 +46,14 @@ interface AdminConsoleProps {
   onOpenGrowthCommand?: () => void;
   onOpenEarnDashboard?: () => void;
   onOpenPhoenixDashboard?: () => void;
+  onNavigateTab?: (tab: ActiveTab) => void;
+  onOpenAiOpportunity?: () => void;
+  onOpenLiveEarning?: () => void;
+  onOpenFindit2070?: () => void;
+  onOpenSmartBargain?: () => void;
+  onOpenChat?: () => void;
+  onOpenGlobalIntelligence?: () => void;
+  onOpenOpportunityFoundry?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -83,10 +93,18 @@ export function AdminConsole({
   onOpenGrowthCommand,
   onOpenEarnDashboard,
   onOpenPhoenixDashboard,
+  onNavigateTab,
+  onOpenAiOpportunity,
+  onOpenLiveEarning,
+  onOpenFindit2070,
+  onOpenSmartBargain,
+  onOpenChat,
+  onOpenGlobalIntelligence,
+  onOpenOpportunityFoundry,
   onNotify,
 }: AdminConsoleProps) {
   const [subTab, setSubTab] = useState<
-    'revenue' | 'sellers' | 'products' | 'commissions' | 'orders' | 'escrow' | 'audit' | 'system' | 'ai' | 'discovery' | 'seo' | 'global' | 'okx' | 'workforce' | 'autonomous_ops' | 'domain_control'
+    'revenue' | 'portals' | 'sellers' | 'products' | 'commissions' | 'orders' | 'escrow' | 'audit' | 'system' | 'ai' | 'discovery' | 'seo' | 'global' | 'okx' | 'workforce' | 'autonomous_ops' | 'domain_control'
   >('revenue');
   const [claimName, setClaimName] = useState('');
   const [claimEmail, setClaimEmail] = useState('');
@@ -856,6 +874,7 @@ export function AdminConsole({
         {(
           [
             ['revenue', 'Revenue & Performance'],
+            ['portals', 'All Visual Displays & Portals'],
             [
               'sellers',
               `Sellers (${sellerApplications.length}${
@@ -900,6 +919,19 @@ export function AdminConsole({
           </button>
         ))}
       </div>
+
+      {subTab === 'portals' && onNavigateTab && (
+        <VisualPortalsDirectory
+          onNavigateTab={onNavigateTab}
+          onOpenAiOpportunity={onOpenAiOpportunity}
+          onOpenLiveEarning={onOpenLiveEarning}
+          onOpenFindit2070={onOpenFindit2070}
+          onOpenSmartBargain={onOpenSmartBargain}
+          onOpenChat={onOpenChat}
+          onOpenGlobalIntelligence={onOpenGlobalIntelligence}
+          onOpenOpportunityFoundry={onOpenOpportunityFoundry}
+        />
+      )}
 
       {subTab === 'domain_control' && (
         <DomainControlCenter authToken={authToken} onNotify={onNotify} />

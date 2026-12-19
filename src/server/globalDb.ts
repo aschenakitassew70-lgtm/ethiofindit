@@ -565,7 +565,7 @@ function seedInitialGlobalRecords(): void {
         'Bilingual Invoice & Catalog Formatter Utility',
         'የAI ካታሎግ እና ደረሰኝ አዘጋጅ',
         'Built-in FINDIT workspace utility for turning raw product specs into clean English/Amharic retail and wholesale sheets.',
-        'https://finditethio.com/',
+        'https://ethiofindit.com/',
         'Included on Platform',
         'v1.0',
         0,

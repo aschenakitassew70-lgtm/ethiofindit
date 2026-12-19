@@ -15,7 +15,13 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  computeLiveCategoryCounts,
+  mergeCatalogProducts,
+  useFirestoreProducts,
+} from './lib/useFirestoreProducts';
 import { AdminConsole } from './components/AdminConsole';
+import { OwnerControlCenter } from './components/OwnerControlCenter';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
@@ -117,6 +123,7 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'findit-ai',
   'wholesale',
   'sell',
+  'owner',
   'admin',
   'money-radar',
   'launch',
@@ -273,6 +280,7 @@ function resolveOpportunitySlugFromPath(pathname: string): string | null {
 
 function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   const cleanSlug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (cleanSlug === 'owner' || cleanSlug === 'owner-control') return 'owner';
   if (cleanSlug === 'admin/money-radar') return 'money-radar';
   if (cleanSlug === 'admin/growth-command') return 'growth-command';
   if (cleanSlug === 'ai-command' || cleanSlug === 'admin/ai-command') return 'ai-command';
@@ -338,8 +346,9 @@ export default function App() {
 
   // Catalog & filters
   const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [apiProducts, setProducts] = useState<Product[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const { liveProducts: liveFirestoreProducts } = useFirestoreProducts();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [originFilter, setOriginFilter] = useState<
@@ -1006,12 +1015,14 @@ export default function App() {
         const nextUrl =
           nextTab === 'marketplace'
             ? '/'
-            : nextTab === 'money-radar'
-              ? '/admin/money-radar'
-              : nextTab === 'growth-command'
-                ? '/admin/growth-command'
-                : nextTab === 'ai-command'
-                  ? '/ai-command'
+            : nextTab === 'owner'
+              ? '/owner'
+              : nextTab === 'money-radar'
+                ? '/admin/money-radar'
+                : nextTab === 'growth-command'
+                  ? '/admin/growth-command'
+                  : nextTab === 'ai-command'
+                    ? '/ai-command'
                   : PUBLIC_SEO_TAB_META[nextTab]
                   ? `/${nextTab}`
                   : `/?tab=${encodeURIComponent(nextTab)}`;
@@ -1146,6 +1157,35 @@ export default function App() {
     setSmartBargainTarget({ product, initialQuantity: initialQty });
   }, []);
 
+  const products = useMemo(
+    () =>
+      mergeCatalogProducts(apiProducts, liveFirestoreProducts, {
+        searchQuery,
+        selectedCategory,
+        cityFilter,
+        conditionFilter,
+        minPriceEtb,
+        maxPriceEtb,
+        verifiedOnly,
+      }),
+    [
+      apiProducts,
+      liveFirestoreProducts,
+      searchQuery,
+      selectedCategory,
+      cityFilter,
+      conditionFilter,
+      minPriceEtb,
+      maxPriceEtb,
+      verifiedOnly,
+    ]
+  );
+
+  const liveCategories = useMemo(
+    () => computeLiveCategoryCounts(categories, apiProducts, liveFirestoreProducts),
+    [categories, apiProducts, liveFirestoreProducts]
+  );
+
   const recentlyViewedProducts = useMemo(
     () =>
       recentlyViewedIds
@@ -1212,7 +1252,7 @@ export default function App() {
         {activeTab === 'marketplace' && (
           <CatalogSection
             products={products}
-            categories={categories}
+            categories={liveCategories}
             recommendedProducts={recommendedProducts}
             recommendationReason={recommendationReason}
             loading={loadingCatalog}
@@ -1510,12 +1550,38 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'owner' && (
+          <OwnerControlCenter
+            user={user}
+            authToken={authToken}
+            gatewayStatus={gatewayStatus}
+            currency={currency}
+            rates={rates}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNavigateTab={handleTabNavigate}
+            onOpenAiOpportunity={() => setAiOpportunityOpen(true)}
+            onOpenLiveEarning={() => setLiveEarningOpen(true)}
+            onOpenFindit2070={() => setFindit2070Open(true)}
+            onOpenSmartBargain={() => {
+              if (products.length > 0) handleOpenSmartBargain(products[0]);
+            }}
+            onOpenChat={() => handleOpenProductChat()}
+            onOpenGlobalIntelligence={() => setGlobalIntelligenceOpen(true)}
+            onOpenOpportunityFoundry={() => setOpportunityFoundryOpen(true)}
+            onCatalogChanged={() => {
+              fetchProducts();
+              fetchCategories();
+            }}
+            onNotify={notify}
+          />
+        )}
+
         {activeTab === 'admin' && (
           <AdminConsole
             user={user}
             authToken={authToken}
             gatewayStatus={gatewayStatus}
-            categories={categories}
+            categories={liveCategories}
             currency={currency}
             rates={rates}
             onAuthSuccess={(token, u) => {
@@ -1531,6 +1597,16 @@ export default function App() {
             onOpenGrowthCommand={() => handleTabNavigate('growth-command')}
             onOpenEarnDashboard={() => handleTabNavigate('earn-with-findit')}
             onOpenPhoenixDashboard={() => handleTabNavigate('request-anything')}
+            onNavigateTab={handleTabNavigate}
+            onOpenAiOpportunity={() => setAiOpportunityOpen(true)}
+            onOpenLiveEarning={() => setLiveEarningOpen(true)}
+            onOpenFindit2070={() => setFindit2070Open(true)}
+            onOpenSmartBargain={() => {
+              if (products.length > 0) handleOpenSmartBargain(products[0]);
+            }}
+            onOpenChat={() => handleOpenProductChat()}
+            onOpenGlobalIntelligence={() => setGlobalIntelligenceOpen(true)}
+            onOpenOpportunityFoundry={() => setOpportunityFoundryOpen(true)}
             onNotify={notify}
           />
         )}
@@ -2338,19 +2414,19 @@ export default function App() {
             if (user?.role === 'seller') {
               handleTabNavigate('sell');
             } else if (user?.role === 'admin') {
-              handleTabNavigate('admin');
+              handleTabNavigate('owner');
             } else {
               setAuthOpen(true);
             }
           }}
           className={`flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-medium ${
-            activeTab === 'sell' || activeTab === 'admin'
+            activeTab === 'sell' || activeTab === 'owner' || activeTab === 'admin'
               ? 'text-[#0F291E] dark:text-[#E2BC5B] font-semibold'
               : 'text-[#5C665F] dark:text-[#A3B1A8]'
           }`}
         >
           <UserIcon className="w-4 h-4" />
-          <span>{user ? 'Profile' : 'Sign In'}</span>
+          <span>{user?.role === 'admin' ? 'Owner' : user ? 'Profile' : 'Sign In'}</span>
         </button>
       </nav>
 

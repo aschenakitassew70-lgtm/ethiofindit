@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/admin/
+Disallow: /api/outreach/
+Disallow: /api/auth/
+Disallow: /admin
+Disallow: /owner
+Disallow: /checkout
+Disallow: /api/checkout/
+
+Sitemap: https://ethiofindit.com/sitemap.xml

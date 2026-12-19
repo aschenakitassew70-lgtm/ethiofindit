@@ -954,7 +954,7 @@ export function prepareImplementationBlueprint(opportunityId: string): Implement
 
   const marketingStrategy: ImplementationBlueprint['marketing_strategy'] = {
     channels: ['Telegram Channel (manual approval)', 'WhatsApp Status / Local Business Groups', 'Direct Buyer Alert Follow-up'],
-    telegramDraft: `📢 FINDIT ETHIO (${cityLabel} Pilot)\n${catalogDraft.title}\n${catalogDraft.titleAm}\n📞 Admin & Sourcing Desk: 0900094852\n🔗 https://findit-ethio.ai.studio${websiteAppSpec.targetRoute}`,
+    telegramDraft: `📢 FINDIT ETHIO (${cityLabel} Pilot)\n${catalogDraft.title}\n${catalogDraft.titleAm}\n📞 Admin & Sourcing Desk: 0900094852\n🔗 https://ethiofindit.com${websiteAppSpec.targetRoute}`,
     whatsappDraft: `FINDIT ETHIO ${cityLabel}: ${catalogDraft.title} — Verify availability & quote at 0900094852.`,
     localOutreachPlan: `Contact 3 local suppliers in ${cityLabel} to confirm real stock and ETB price before launching the 7-day validation test.`,
     publishGuardrail: 'CONTROLLED AUTONOMY: Drafts are NEVER auto-broadcast or published without admin approval.',

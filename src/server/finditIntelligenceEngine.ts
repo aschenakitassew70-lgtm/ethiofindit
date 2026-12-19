@@ -192,7 +192,7 @@ async function checkRobotsAllowed(origin: string, targetPath: string): Promise<{
       redirect: 'manual',
       signal: AbortSignal.timeout(3500),
       headers: {
-        'User-Agent': 'FinditEthioResearchBot/1.0 (+https://findit-ethio.ai.studio)',
+        'User-Agent': 'FinditEthioResearchBot/1.0 (+https://ethiofindit.com)',
       },
     });
     if (!res.ok) {
@@ -942,7 +942,7 @@ export async function runMarketingIntelligenceAgent(input: { productId?: number 
   };
 
   const itemParam = encodeURIComponent(String(target.sku || target.id));
-  const link = `https://findit-ethio.ai.studio/?item=${itemParam}`;
+  const link = `https://ethiofindit.com/?item=${itemParam}`;
   const priceText = target.price_etb > 0 ? `${Math.round(target.price_etb).toLocaleString()} ETB` : 'Call for Price (ዋጋ ለማወቅ ይደውሉ)';
 
   const telegramDraft = `🔥 ${target.title_am || target.title}\n💰 ${priceText} | 📍 ${target.city}\n🔗 ${link}\n📞 WhatsApp / Telegram: ${ADMIN_ROUTING_PHONE}`;

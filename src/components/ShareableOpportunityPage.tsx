@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { formatMoney } from '../lib/i18n';
+import { formatMoney, CANONICAL_SITE_URL } from '../lib/i18n';
 import { syncFirstMoneyInquiryToFirestore } from '../services/firestoreFirstMoney';
 import type { CurrencyCode, LanguageCode } from '../types/marketplace';
 
@@ -108,7 +108,7 @@ export function ShareableOpportunityPage({
 
   const publicUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/opportunity/${encodeURIComponent(slug)}${opp?.referral_code || refFromUrl ? `?ref=${encodeURIComponent(refFromUrl || opp?.referral_code || '')}` : ''}`
+      ? `${CANONICAL_SITE_URL}/opportunity/${encodeURIComponent(slug)}${opp?.referral_code || refFromUrl ? `?ref=${encodeURIComponent(refFromUrl || opp?.referral_code || '')}` : ''}`
       : `/opportunity/${slug}`;
 
   const shareText = opp

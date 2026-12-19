@@ -9,6 +9,17 @@ export const SUPPORT_PHONE = '0716904480';
 export const SUPPORT_EMAIL = 'aschenaki.tassew70@gmail.com';
 export const ADMIN_WHATSAPP = '251716904480';
 export const ADMIN_TELEGRAM = '+251716904480';
+export const CANONICAL_SITE_URL = 'https://ethiofindit.com';
+
+export function getPublicShareOrigin(): string {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return window.location.origin;
+    }
+  }
+  return CANONICAL_SITE_URL;
+}
 
 export function formatMoney(
   amountEtb: number,
@@ -79,7 +90,7 @@ export function buildProductOrderMessage(product: Product, currency: CurrencyCod
     (Number(product.price_etb) || 0) <= 0
       ? 'Call for Price'
       : `${formatMoney(product.price_etb, currency, rates)} (${Math.round(product.price_etb).toLocaleString('en-US')} ETB)`;
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://findit-ethio.ai.studio';
+  const origin = getPublicShareOrigin();
   const itemLink = `${origin}/?item=${encodeURIComponent(product.sku || String(product.id))}`;
   return (
     `Selam FINDIT ETHIO! I am inquiring about:\n` +

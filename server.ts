@@ -429,21 +429,12 @@ function applyQualifiedLeadBilling(params: {
 
 function getPublicBaseUrl(req: Request): string {
   const canonicalHost = (req.get('host') || '').split(':')[0].toLowerCase();
-  if (canonicalHost === 'ethiofindit.com' || canonicalHost === 'www.ethiofindit.com') {
+  if (canonicalHost === 'localhost' || canonicalHost === '127.0.0.1') {
+    const canonicalEnv = (process.env.CANONICAL_BASE_URL || '').trim();
+    if (canonicalEnv && /^https?:\/\//.test(canonicalEnv)) {
+      return canonicalEnv.replace(/\/$/, '');
+    }
     return getCanonicalDomainBase();
-  }
-  const canonicalEnv = (process.env.CANONICAL_BASE_URL || '').trim();
-  if (canonicalEnv && /^https?:\/\//.test(canonicalEnv)) {
-    return canonicalEnv.replace(/\/$/, '');
-  }
-  const envUrl = (process.env.APP_URL || '').trim();
-  if (envUrl && envUrl !== 'MY_APP_URL') {
-    return envUrl.replace(/\/$/, '');
-  }
-  const host = req.get('host');
-  if (host) {
-    const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    return `${proto}://${host}`;
   }
   return getCanonicalDomainBase();
 }

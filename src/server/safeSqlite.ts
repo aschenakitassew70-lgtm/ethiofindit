@@ -44,20 +44,42 @@ function moveCorruptDbFilesToBackup(dbFilePath: string): void {
 }
 
 function configureConnection(db: Database.Database, options: SafeDatabaseOptions): void {
-  const journalMode = options.journalMode ?? 'WAL';
+  const journalMode = options.journalMode ?? 'DELETE';
+  db.pragma(`busy_timeout = ${options.busyTimeoutMs ?? 10000}`);
   db.pragma(`journal_mode = ${journalMode}`);
+  db.pragma('synchronous = FULL');
   if (options.foreignKeys) {
     db.pragma('foreign_keys = ON');
   }
-  db.pragma(`busy_timeout = ${options.busyTimeoutMs ?? 5000}`);
-  // Force reading sqlite_master to detect corrupt header/schema immediately on boot
+  // Force reading sqlite_master + quick_check to detect corrupt headers, B-trees, or drifted indices immediately on boot
   db.prepare('SELECT name FROM sqlite_master LIMIT 1').get();
+  const checks = db.pragma('quick_check(20)') as Array<{ quick_check?: string }>;
+  const messages = checks.map((c) => String(c.quick_check || '')).filter(Boolean);
+  const isOk = messages.length === 1 && messages[0].toLowerCase() === 'ok';
+  if (!isOk) {
+    const joined = messages.join('\n');
+    const isIndexOnly =
+      /wrong # of entries in index|missing from index|non-unique entry/i.test(joined) &&
+      !/error code 11|malformed|btreeInitPage|corrupt|never used/i.test(joined);
+    if (isIndexOnly) {
+      console.warn('[safeSqlite] Detected index drift; running REINDEX self-heal.');
+      db.pragma('reindex');
+      const after = db.pragma('quick_check(20)') as Array<{ quick_check?: string }>;
+      const afterMsg = after.map((c) => String(c.quick_check || '')).join('\n');
+      if (afterMsg.trim().toLowerCase() === 'ok') {
+        return;
+      }
+      throw new Error(`SQLITE_CORRUPT: database remains malformed after REINDEX: ${afterMsg}`);
+    }
+    throw new Error(`SQLITE_CORRUPT: quick_check failed: ${joined.slice(0, 400)}`);
+  }
 }
 
 /**
- * Opens a SQLite database safely. If the file is corrupt/malformed (e.g. from an
- * uncheckpointed crash or container restart), backs it up under data/corrupt_backups
- * and recreates a clean file so the server never crashes during startup.
+ * Opens a SQLite database safely. Uses DELETE journal mode by default so each
+ * .db file is self-contained with zero uncheckpointed -wal/-shm files that can
+ * desync during container snapshots/restarts. Automatically heals index-only
+ * drift via REINDEX and backs up/recreates unrecoverable files.
  */
 export function openSafeDatabase(
   dbFilePath: string,

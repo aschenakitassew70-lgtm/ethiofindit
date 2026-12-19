@@ -26,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ADMIN_PHONE_LOCAL, SUPPORT_PHONE, formatPriceOrCall } from '../lib/i18n';
+import { ADMIN_PHONE_LOCAL, SUPPORT_PHONE, formatPriceOrCall, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser, Product } from '../types/marketplace';
 
 interface GrowthTrafficHubProps {
@@ -315,7 +315,7 @@ export function GrowthTrafficHub({
     }, 2500);
   }
 
-  const appOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://findit-ethio.ai.studio';
+  const appOrigin = CANONICAL_SITE_URL;
 
   return (
     <div className="min-h-screen bg-[#FAF8F3] dark:bg-[#0C120F] text-[#161A18] dark:text-[#EFECE4] pb-24 transition-colors">

@@ -231,7 +231,7 @@ async function runVerificationSuite() {
       recipientEmail: prosEmail,
       recipientName: `${testPrefix} Merkato Tech`,
       productCategory: 'Solar & Power',
-      baseUrl: 'https://findit-ethio.ai.studio',
+      baseUrl: 'https://ethiofindit.com',
     });
     assert.equal(camp1.ok, true);
     assert.ok(camp1.id);

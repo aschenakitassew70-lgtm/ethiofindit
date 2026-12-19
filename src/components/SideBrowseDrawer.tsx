@@ -966,17 +966,32 @@ export function SideBrowseDrawer({
                         <ChevronRight className="w-4 h-4 text-[#78827C]" />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => act(() => onTabChange('admin'))}
-                      className="w-full px-5 min-h-[44px] flex items-center justify-between text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <ShieldCheck className="w-4 h-4 text-[#78827C]" />
-                        <span>{isAm ? 'አስተዳደር እና AI መቆጣጠሪያ' : 'Admin & AI Control Center'}</span>
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-[#78827C]" />
-                    </button>
+                    {user?.role === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => act(() => onTabChange('owner'))}
+                        className="w-full px-5 min-h-[46px] flex items-center justify-between text-sm bg-[#0F291E] text-[#E2BC5B] hover:bg-[#173D2D] transition-colors text-left font-bold"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <ShieldCheck className="w-4 h-4 shrink-0" />
+                          <span>{isAm ? 'የባለቤት መቆጣጠሪያ ማዕከል' : 'Owner Control Center'}</span>
+                        </span>
+                        <ChevronRight className="w-4 h-4 shrink-0" />
+                      </button>
+                    )}
+                    {user?.role === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => act(() => onTabChange('admin'))}
+                        className="w-full px-5 min-h-[44px] flex items-center justify-between text-sm hover:bg-[#F7F4EC] dark:hover:bg-[#1B2621] transition-colors text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <ShieldCheck className="w-4 h-4 text-[#78827C]" />
+                          <span>{isAm ? 'አስተዳደር ኮንሶል' : 'Full Admin Console'}</span>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-[#78827C]" />
+                      </button>
+                    )}
                   </div>
 
                   {/* 6. Settings, Currency, Language & Help */}

@@ -427,7 +427,7 @@ export async function checkRobotsTxtForUrl(rawUrl: string): Promise<{
         method: 'GET',
         signal: AbortSignal.timeout(5000),
         headers: {
-          'User-Agent': 'FinditEthioDiscoveryBot/1.0 (+https://finditethio.com)',
+          'User-Agent': 'FinditEthioDiscoveryBot/1.0 (+https://ethiofindit.com)',
         },
       });
       if (res.status === 404 || res.status === 410) {
@@ -705,7 +705,7 @@ async function fetchShopifyPublicProducts(params: {
     await throttleDomain(parsed.hostname, 750);
     const res = await fetch(`${params.baseUrl}/products.json?limit=50&page=${page}`, {
       signal: AbortSignal.timeout(8000),
-      headers: { 'User-Agent': 'FinditEthioDiscoveryBot/1.0 (+https://finditethio.com)' },
+      headers: { 'User-Agent': 'FinditEthioDiscoveryBot/1.0 (+https://ethiofindit.com)' },
     });
     if (!res.ok) break;
 

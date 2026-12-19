@@ -19,7 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ADMIN_PHONE_LOCAL, ADMIN_WHATSAPP, formatMoney, openDirectChat, SUPPORT_PHONE } from '../lib/i18n';
+import { ADMIN_PHONE_LOCAL, ADMIN_WHATSAPP, formatMoney, openDirectChat, SUPPORT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 
 interface PromoterEarningsHubProps {
@@ -61,7 +61,7 @@ export function PromoterEarningsHub({
     return 'FE-PRO-2026';
   }, [user]);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://findit-ethio.ai.studio';
+  const origin = CANONICAL_SITE_URL;
   const trackedLink = `${origin}/?ref=${promoterId}`;
 
   const campaigns: ShareCampaign[] = [

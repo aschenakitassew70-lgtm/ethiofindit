@@ -21,7 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { COPY, formatMoney, formatPriceOrCall, getSafeImageUrl } from '../lib/i18n';
+import { COPY, formatMoney, formatPriceOrCall, getSafeImageUrl, CANONICAL_SITE_URL } from '../lib/i18n';
 import type { Category, CurrencyCode, LanguageCode, MarketplaceUser, Product } from '../types/marketplace';
 import { BusinessNewsFeedSection } from './BusinessNewsFeedSection';
 import { FeaturedWulingEvBanner } from './FeaturedWulingEvBanner';
@@ -42,6 +42,8 @@ import { PinterestEditorialShowcase } from './PinterestEditorialShowcase';
 import { TodaysFindsSection } from './TodaysFindsSection';
 import type { DiscoveryItem } from '../types/discovery';
 import { ZeroResultRescueBox } from './ZeroResultRescueBox';
+import { DynamicShoppingShelves } from './ShoppingShelves';
+import { BudgetShopStudio } from './BudgetShopStudio';
 
 interface CatalogSectionProps {
   products: Product[];
@@ -453,6 +455,46 @@ export function CatalogSection({
         />
       </div>
 
+      {/* 2A. LIVE INTERACTIVE BUDGET & CITY MATCHER ("What Can I Buy Right Now?") */}
+      <BudgetShopStudio
+        products={products}
+        language={language}
+        currency={currency}
+        rates={rates}
+        onSelectProduct={onSelectProduct}
+        onAddToCart={(product) => {
+          onAddToCart(product, 1);
+          if (onLockDeal) {
+            onLockDeal({ product, quantity: 1, unitPriceEtb: product.price_etb, intent: 'order' });
+          }
+        }}
+        onNotify={onNotify}
+      />
+
+      {/* 2B. PRODUCT-FIRST DYNAMIC SHOPPING SHELVES (Live Inventory — 13 Real Categories) */}
+      {!searchQuery.trim() && selectedCategory === 'All' && originFilter === 'all' && cityFilter === 'All' && !maxUsdTier && (
+        <DynamicShoppingShelves
+          products={products}
+          language={language}
+          currency={currency}
+          rates={rates}
+          wishlistIds={wishlistIds}
+          onToggleWishlist={onToggleWishlist}
+          onSelectProduct={onSelectProduct}
+          onAddToCart={(product) => {
+            onAddToCart(product, 1);
+            if (onLockDeal) {
+              onLockDeal({ product, quantity: 1, unitPriceEtb: product.price_etb, intent: 'order' });
+            }
+          }}
+          onFilterCategory={(slug) => onCategoryChange(slug)}
+          onFilterOrigin={(origin) => onOriginFilterChange(origin)}
+          onFilterSort={(sort) => onSortByChange(sort)}
+          onFilterMaxPrice={(val) => onMaxPriceChange?.(val)}
+          onScrollToCatalog={scrollToLiveCatalog}
+        />
+      )}
+
       {/* 3. "WHY TRUST ETHIO FIND IT?" TRUST BAR */}
       <WhyTrustEthioFindItBar language={language} />
 
@@ -634,19 +676,21 @@ export function CatalogSection({
       <HowItWorksGuide language={language} />
 
       {/* Editorial Pinterest-Style Visual Lookbook & Shop-The-Look Masonry Gallery */}
-      <PinterestEditorialShowcase
-        language={language}
-        currency={currency}
-        rates={rates}
-        products={products}
-        onSelectProduct={onSelectProduct}
-        onExploreLook={(searchKeyword, categorySlug) => {
-          onCategoryChange(categorySlug);
-          onSearchChange(searchKeyword);
-          scrollToLiveCatalog();
-        }}
-        onNotify={onNotify}
-      />
+      <div id="pinterest-showcase">
+        <PinterestEditorialShowcase
+          language={language}
+          currency={currency}
+          rates={rates}
+          products={products}
+          onSelectProduct={onSelectProduct}
+          onExploreLook={(searchKeyword, categorySlug) => {
+            onCategoryChange(categorySlug);
+            onSearchChange(searchKeyword);
+            scrollToLiveCatalog();
+          }}
+          onNotify={onNotify}
+        />
+      </div>
 
       {/* 7. Trade, Mobility & Export Spotlight (Clean Tabbed Architecture) */}
       <section id="trade-spotlight" className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
@@ -1653,7 +1697,7 @@ function ProductCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              const shareUrl = `${window.location.origin}/product/${encodeURIComponent(
+              const shareUrl = `${CANONICAL_SITE_URL}/product/${encodeURIComponent(
                 product.slug || product.sku || String(product.id)
               )}`;
               if (navigator.share) {

@@ -26,16 +26,14 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import {
-  ADMIN_ROUTING_PHONE,
+import { ADMIN_ROUTING_PHONE,
   buildProductOrderMessage,
   formatMoney,
   formatPriceOrCall,
   getSafeImageUrl,
   openDirectChat,
   SUPPORT_EMAIL,
-  SUPPORT_PHONE,
-} from '../lib/i18n';
+  SUPPORT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
 import { getAnalyticsSessionId, trackFirstPartyAndGa4Event } from '../lib/analytics';
 import { saveCloudOrder } from '../services/firestoreMarketplace';
 import type {
@@ -554,7 +552,7 @@ export function ProductDetailModal({
   }
 
   const isCallForPrice = Number(product.price_etb) <= 0;
-  const shareUrl = `${window.location.origin}/product/${encodeURIComponent(product.slug || product.sku || String(product.id))}`;
+  const shareUrl = `${CANONICAL_SITE_URL}/product/${encodeURIComponent(product.slug || product.sku || String(product.id))}`;
 
   async function handleCopyShareLink() {
     try {

@@ -907,7 +907,7 @@ export const ApolloAgent = {
         'Vehicle & Motorcycle Dealers': [
           { companyName: 'Belayab Motors PLC', website: 'https://belayabmotors.com', contactEmail: 'info@belayabmotors.com', contact: 'Commercial Fleet Sales', opp: 'EV and light commercial vehicle showcase on /cars' },
           { companyName: 'Marathon Motors Engineering (Hyundai EV Ethiopia)', website: 'https://marathonmotor.et', contactEmail: 'sales@marathonmotor.et', contact: 'EV Division Manager', opp: 'Clean energy mobility sponsor on /cars & /motors' },
-          { companyName: 'TVS & Bajaj Authorized Corridors (Bole Importers)', website: 'https://finditethio.com/motors', contactEmail: '', contact: 'Wholesale Parts Distributor', opp: 'Motorcycle & Bajaj genuine spare parts category sponsor' },
+          { companyName: 'TVS & Bajaj Authorized Corridors (Bole Importers)', website: 'https://ethiofindit.com/motors', contactEmail: '', contact: 'Wholesale Parts Distributor', opp: 'Motorcycle & Bajaj genuine spare parts category sponsor' },
         ],
         'Wholesale, Coffee & Agriculture': [
           { companyName: 'Oromia Coffee Farmers Cooperative Union (OCFCU)', website: 'https://www.oromiacoffeeunion.org', contactEmail: 'info@oromiacoffeeunion.org', contact: 'Export Operations Desk', opp: 'Global B2B Wholesale Export Verified Storefront' },

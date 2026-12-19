@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { ADMIN_PHONE_LOCAL, formatMoney, getSafeImageUrl, TELEBIRR_PAYMENT_PHONE } from '../lib/i18n';
+import { ADMIN_PHONE_LOCAL, formatMoney, getSafeImageUrl, TELEBIRR_PAYMENT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
 import type {
   Category,
   CommissionRecord,
@@ -2659,7 +2659,7 @@ export function SellerPortal({
               ) : (
                 <div className="divide-y divide-[#ECEEE7]">
                   {referralLinks.map((rl) => {
-                    const url = `${window.location.origin}/${rl.product_id ? `product/${rl.product_id}` : ''}?ref=${encodeURIComponent(rl.code)}`;
+                    const url = `${CANONICAL_SITE_URL}/${rl.product_id ? `product/${rl.product_id}` : ''}?ref=${encodeURIComponent(rl.code)}`;
                     return (
                       <div key={rl.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                         <div>

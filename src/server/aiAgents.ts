@@ -598,7 +598,7 @@ ${prod.wholesale_price_etb ? `📦 የጅምላ ዋጋ / Wholesale: *${Math.roun
 💳 ክፍያ / Payment: በጥሬ ገንዘብ (COD) ወይም በቴሌብር (Telebirr)
 
 👇 አሁኑኑ ይዘዙ / Order Now:
-🔗 https://findit-ethio.ai.studio/#product-${prod.id}
+🔗 https://ethiofindit.com/#product-${prod.id}
 
 📞 ይደውሉ / Call: 0716904480
 💬 ቴሌግራም / Telegram: @finditethio`;
@@ -607,7 +607,7 @@ ${prod.wholesale_price_etb ? `📦 የጅምላ ዋጋ / Wholesale: *${Math.roun
 ${prod.title}
 Only ${Math.round(prod.price_etb).toLocaleString()} ETB!
 Same-day delivery in Addis Ababa 🏍️
-Order directly: https://findit-ethio.ai.studio/#product-${prod.id}
+Order directly: https://ethiofindit.com/#product-${prod.id}
 Call: 0716904480`;
 
     return {
@@ -877,14 +877,14 @@ export async function runGrowthMarketingAgent(): Promise<GrowthMarketingResult> 
     {
       platform: 'telegram',
       headline: `🔥 ልዩ የሳምንቱ ቅናሽ በFINDIT ETHIO!`,
-      body: `አዲሱን እና ተፈላጊውን *${featured.title}* በልዩ ቅናሽ ዋጋ *${Math.round(featured.price_etb).toLocaleString()} ብር* ብቻ ያግኙ!\n\n⚡ በአዲስ አበባ ከ2-4 ሰዓት በሞተር ሳይክል ወደ እርስዎ ይደርሳል!\n📦 በታመኑ የክልል አውቶቡሶች ወደ ሁሉም የኢትዮጵያ ከተሞች እንልካለን!\n💳 ክፍያ፦ በቴሌብር ወይም በእጅ በእጅ (COD)።\n\n👇 አሁኑኑ ይዘዙ፦\nhttps://findit-ethio.ai.studio/#product-${featured.id}`,
+      body: `አዲሱን እና ተፈላጊውን *${featured.title}* በልዩ ቅናሽ ዋጋ *${Math.round(featured.price_etb).toLocaleString()} ብር* ብቻ ያግኙ!\n\n⚡ በአዲስ አበባ ከ2-4 ሰዓት በሞተር ሳይክል ወደ እርስዎ ይደርሳል!\n📦 በታመኑ የክልል አውቶቡሶች ወደ ሁሉም የኢትዮጵያ ከተሞች እንልካለን!\n💳 ክፍያ፦ በቴሌብር ወይም በእጅ በእጅ (COD)።\n\n👇 አሁኑኑ ይዘዙ፦\nhttps://ethiofindit.com/#product-${featured.id}`,
       targetAudience: 'Ethiopian tech & lifestyle shoppers, Telegram e-commerce channel subscribers',
       callToAction: 'Order on FINDIT ETHIO Telegram Channel',
     },
     {
       platform: 'whatsapp',
       headline: `🌟 FINDIT ETHIO Flash Deal: ${featured.title}`,
-      body: `Upgrade today with ${featured.title} for only ${Math.round(featured.price_etb).toLocaleString()} ETB.\n\n✅ 100% Guaranteed Quality\n✅ Same-Day Delivery in Addis Ababa\n✅ Cash on Delivery Available\n\nOrder now: https://findit-ethio.ai.studio/#product-${featured.id}\nCall: 0716904480`,
+      body: `Upgrade today with ${featured.title} for only ${Math.round(featured.price_etb).toLocaleString()} ETB.\n\n✅ 100% Guaranteed Quality\n✅ Same-Day Delivery in Addis Ababa\n✅ Cash on Delivery Available\n\nOrder now: https://ethiofindit.com/#product-${featured.id}\nCall: 0716904480`,
       targetAudience: 'Addis Ababa business professionals and WhatsApp commerce groups',
       callToAction: 'Message on WhatsApp to reserve item',
     },

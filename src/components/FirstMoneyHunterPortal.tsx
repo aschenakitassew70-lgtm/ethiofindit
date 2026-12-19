@@ -18,7 +18,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { formatMoney } from '../lib/i18n';
+import { formatMoney, CANONICAL_SITE_URL } from '../lib/i18n';
 import {
   syncFirstMoneyPartnerToFirestore,
   syncShareableOpportunityToFirestore,
@@ -1069,7 +1069,7 @@ export function FirstMoneyHunterPortal({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => copyText(c.draft_uid, `${headline}\n${bodyText}\n${window.location.origin}${c.target_url}`)}
+                      onClick={() => copyText(c.draft_uid, `${headline}\n${bodyText}\n${CANONICAL_SITE_URL}${c.target_url}`)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDD5C4] dark:border-[#24342C] text-xs font-semibold cursor-pointer"
                     >
                       {copiedId === c.draft_uid ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}

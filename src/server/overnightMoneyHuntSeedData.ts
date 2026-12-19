@@ -536,7 +536,7 @@ export const SEED_100_CATALOG_PRODUCTS: SeedCatalogProduct[] = TEN_CATALOG_CATEG
         keywords_am: `${titleAm}, ኢትዮጵያ, ዋጋ`,
         description: desc,
         category,
-        source_url: `https://finditethio.com/opportunity/${slugBase}`,
+        source_url: `https://ethiofindit.com/opportunity/${slugBase}`,
         supplier_details:
           sourcingType === 'affiliate'
             ? 'Authorized Global Affiliate Feed (Pending Partner Tracking)'
@@ -601,7 +601,7 @@ export const SEED_50_SELLER_PROSPECTS: SeedSellerProspect[] = Array.from({ lengt
     business_name: businessName,
     city,
     category,
-    public_source_url: `https://finditethio.com/directory/${businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    public_source_url: `https://ethiofindit.com/directory/${businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     partnership_opportunity: opp,
     invitation_draft_en: `Hello ${businessName} team (${city}), FINDIT ETHIO is connecting active buyers searching for ${category} across Ethiopia. Registration is free, and you only pay an agreed referral or featured listing fee when verified sales happen. Would you like us to list your verified catalog?`,
     invitation_draft_am: `ሰላም ለ${businessName} (${city})፣ FINDIT ETHIO በኢትዮጵያ ውስጥ ${category} የሚፈልጉ ገዢዎችን ከተረጋገጡ ሻጮች ጋር በነጻ ምዝገባ ያገናኛል። ምርቶችዎን እንድንዘረዝር ፈቃድዎን ይስጡን።`,

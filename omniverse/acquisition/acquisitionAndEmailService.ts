@@ -212,7 +212,7 @@ export async function prepareSellerInvitationCampaign(params: {
   }
 
   const unsubToken = crypto.randomBytes(18).toString('hex');
-  const baseUrl = (params.baseUrl || process.env.APP_URL || 'https://findit-ethio.ai.studio').replace(/\/$/, '');
+  const baseUrl = (params.baseUrl || process.env.APP_URL || 'https://ethiofindit.com').replace(/\/$/, '');
   const unsubUrl = `${baseUrl}/api/omniverse/unsubscribe?token=${unsubToken}`;
 
   let subject = `Invitation to list your ${params.productCategory || 'catalog'} on FINDIT ETHIO`;
