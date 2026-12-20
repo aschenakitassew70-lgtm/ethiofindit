@@ -57,6 +57,11 @@ export function CartDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [saveContact, setSaveContact] = useState('');
+  const makeIdemKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `ord-${crypto.randomUUID()}`
+      : `ord-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(makeIdemKey);
 
   useEffect(() => {
     if (initialPromoCode && !promoCode) {
@@ -105,6 +110,7 @@ export function CartDrawer({
 
   const rawShippingEtb = useMemo(() => {
     if (allDigital || items.length === 0) return 0;
+    if (shippingMethod.toLowerCase().includes('pickup')) return 0;
     const c = deliveryCountry.toLowerCase();
     const city = deliveryCity.toLowerCase();
     if (c === 'ethiopia') {
@@ -205,6 +211,7 @@ export function CartDrawer({
           paymentEvidence,
           referralCode,
           promoCode: appliedPromo?.code || '',
+          idempotencyKey,
           items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
         }),
       });
@@ -242,6 +249,7 @@ export function CartDrawer({
       setPaymentReference('');
       setPaymentEvidence('');
       setConfirmedOrder(data.order);
+      setIdempotencyKey(makeIdemKey());
       onOrderCreated(data.order);
       onClearCart();
       onNotify(`Order ${data.order.order_number} confirmed.`);
@@ -544,6 +552,8 @@ export function CartDrawer({
                     <option value="Standard Local Courier">Standard Courier / Regional Delivery</option>
                     <option value="Express Same-Day">Express Same-Day (Addis Ababa)</option>
                     <option value="Express Air Cargo">Regional / International Air Cargo</option>
+                    <option value="Addis Ababa Hub Pickup">Addis Ababa Hub Pickup (0 ETB — Free)</option>
+                    <option value="Showroom Direct Pickup">Showroom / Seller Direct Pickup (0 ETB — Free)</option>
                   </select>
                 )}
 

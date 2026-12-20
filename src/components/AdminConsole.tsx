@@ -104,7 +104,7 @@ export function AdminConsole({
   onNotify,
 }: AdminConsoleProps) {
   const [subTab, setSubTab] = useState<
-    'revenue' | 'portals' | 'sellers' | 'products' | 'commissions' | 'orders' | 'escrow' | 'audit' | 'system' | 'ai' | 'discovery' | 'seo' | 'global' | 'okx' | 'workforce' | 'autonomous_ops' | 'domain_control'
+    'revenue' | 'portals' | 'sellers' | 'products' | 'commissions' | 'orders' | 'escrow' | 'motor_ops' | 'audit' | 'system' | 'ai' | 'discovery' | 'seo' | 'global' | 'okx' | 'workforce' | 'autonomous_ops' | 'domain_control'
   >('revenue');
   const [claimName, setClaimName] = useState('');
   const [claimEmail, setClaimEmail] = useState('');
@@ -212,6 +212,57 @@ export function AdminConsole({
     provider: string;
   } | null>(null);
 
+  const [verificationNotes, setVerificationNotes] = useState<Record<number, string>>({});
+  const [dailyActivity, setDailyActivity] = useState<{
+    ordersToday: number;
+    revenueTodayEtb: number;
+    verifiedPaidRevenueEtb: number;
+    inquiriesToday: number;
+    activeMotorListings: number;
+    activeSparePartProducts: number;
+    openMissingPartRequests: number;
+  } | null>(null);
+  const [missingPartRequests, setMissingPartRequests] = useState<
+    Array<{
+      id: number;
+      part_name: string;
+      oem_number: string;
+      bike_brand: string;
+      bike_model: string;
+      bike_year: number | null;
+      city: string;
+      buyer_name: string;
+      buyer_phone: string;
+      max_budget_etb: number | null;
+      notes: string;
+      status: string;
+      matched_listing_ids: string;
+      created_at: string;
+    }>
+  >([]);
+  const [pricingRules, setPricingRules] = useState({
+    motor_min_margin_pct: '8',
+    motor_max_markup_pct: '35',
+    motor_anomaly_discount_pct: '30',
+    motor_default_commission_rate: '0.07',
+    motor_require_admin_approval: '1',
+  });
+  const [motorWorkers, setMotorWorkers] = useState<
+    Array<{
+      worker_key: string;
+      display_name: string;
+      description: string;
+      enabled: number;
+      interval_minutes: number;
+      last_status: string;
+      last_summary: string;
+      last_run_at: string | null;
+      runs_count: number;
+      failures_count: number;
+    }>
+  >([]);
+  const [workerActionBusy, setWorkerActionBusy] = useState<string | null>(null);
+
   async function loadAdminData() {
     if (!authToken || user?.role !== 'admin') return;
     const headers = { Authorization: `Bearer ${authToken}` };
@@ -240,6 +291,11 @@ export function AdminConsole({
       setPromotions(ov.promotions || []);
       setSubscriptionRequests(ov.subscriptionRequests || []);
       setTransactionalMessages(ov.transactionalMessages || []);
+      if (ov.dailyActivity) setDailyActivity(ov.dailyActivity);
+      if (Array.isArray(ov.missingPartRequests)) setMissingPartRequests(ov.missingPartRequests);
+      if (ov.pricingRules && typeof ov.pricingRules === 'object') {
+        setPricingRules((prev) => ({ ...prev, ...ov.pricingRules }));
+      }
       if (Array.isArray(ov.settings)) {
         const findSetting = (k: string) =>
           (ov.settings as Array<{ key: string; value: string }>).find((s) => s.key === k)?.value;
@@ -251,6 +307,12 @@ export function AdminConsole({
           setSponsoredFeeInput(String(findSetting('sponsored_ad_fee_etb')));
       }
     }
+    fetch('/api/admin/motor-exchange/workers', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.workers)) setMotorWorkers(d.workers);
+      })
+      .catch(() => {});
     if (prodRes.ok) {
       const pr = await prodRes.json();
       setAllProducts(pr.products || []);
@@ -498,7 +560,10 @@ export function AdminConsole({
     }
   }
 
-  async function handleOrderUpdate(orderId: number, patch: { payment_status?: string; order_status?: string }) {
+  async function handleOrderUpdate(
+    orderId: number,
+    patch: { payment_status?: string; order_status?: string; verification_note?: string }
+  ) {
     const res = await fetch(`/api/orders/${orderId}/status`, {
       method: 'PATCH',
       headers: {
@@ -507,10 +572,88 @@ export function AdminConsole({
       },
       body: JSON.stringify(patch),
     });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      onNotify(data.error || 'Order update failed.');
+      return;
+    }
+    onNotify('Order updated & commissions reconciled.');
+    loadAdminData();
+  }
+
+  async function handleWorkerAction(workerKey: string, payload: { enabled?: boolean; runNow?: boolean }) {
+    setWorkerActionBusy(workerKey);
+    try {
+      const res = await fetch(`/api/admin/motor-exchange/workers/${encodeURIComponent(workerKey)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(d.error || 'Worker action blocked.');
+        return;
+      }
+      onNotify(d.message || 'Worker updated.');
+      loadAdminData();
+    } finally {
+      setWorkerActionBusy(null);
+    }
+  }
+
+  async function handleSavePricingRules(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch('/api/admin/pricing-rules', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(pricingRules),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      onNotify(d.error || 'Failed to save pricing rules.');
+      return;
+    }
+    onNotify('Motorcycle & spare-parts pricing rules saved.');
+    loadAdminData();
+  }
+
+  async function handleUpdateMissingPartStatus(id: number, status: string) {
+    const res = await fetch(`/api/admin/missing-part-requests/${id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ status }),
+    });
     if (res.ok) {
-      onNotify('Order updated & commissions reconciled.');
+      onNotify(`Missing part request #${id} marked ${status}.`);
       loadAdminData();
     }
+  }
+
+  async function handleDownloadMotorBackup() {
+    const res = await fetch('/api/admin/motor-exchange/backup', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (!res.ok) {
+      onNotify('Could not export Motor Exchange backup.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `findit-motor-exchange-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify('Downloaded Motor Exchange JSON backup.');
   }
 
   async function handleRejectOrderPayment(orderId: number) {
@@ -893,6 +1036,7 @@ export function AdminConsole({
                 promotions.filter((pr) => pr.status === 'pending_verification').length
               } pending)`,
             ],
+            ['motor_ops', `Motor & Spares Ops (${missingPartRequests.filter((m) => m.status === 'open').length} reqs)`],
             ['audit', `Audit & Outbox (${auditLogs.length})`],
             ['system', 'Gateways'],
             ['ai', 'AI Control Center'],
@@ -1811,9 +1955,23 @@ export function AdminConsole({
                       </select>
                       {ord.payment_status !== 'paid' && ord.payment_status !== 'refunded' && ord.order_status !== 'cancelled' && (
                         <>
+                          <input
+                            type="text"
+                            value={verificationNotes[ord.id] || ''}
+                            onChange={(e) =>
+                              setVerificationNotes((prev) => ({ ...prev, [ord.id]: e.target.value }))
+                            }
+                            placeholder="Telebirr/CBE receipt or COD verification note *"
+                            className="px-2 py-1 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#2A3A31] rounded text-xs min-w-[210px] dark:text-[#F1F5F2]"
+                          />
                           <button
                             type="button"
-                            onClick={() => handleOrderUpdate(ord.id, { payment_status: 'paid' })}
+                            onClick={() =>
+                              handleOrderUpdate(ord.id, {
+                                payment_status: 'paid',
+                                verification_note: (verificationNotes[ord.id] || '').trim(),
+                              })
+                            }
                             className="px-2.5 py-1 bg-[#275A39] text-white rounded font-medium"
                           >
                             Verify Payment (Hold Payout)
@@ -2175,6 +2333,240 @@ export function AdminConsole({
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'motor_ops' && (
+        <div className="space-y-6">
+          {/* Daily Activity & Verified Paid Revenue */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl p-4">
+              <p className="text-[11px] text-[#5C665F] dark:text-[#98A69D]">Orders Placed Today</p>
+              <p className="text-2xl font-mono font-bold text-[#121A15] dark:text-white mt-1">
+                {dailyActivity?.ordersToday ?? 0}
+              </p>
+              <p className="text-[11px] text-[#616B64] dark:text-[#98A69D] mt-0.5">
+                {dailyActivity?.inquiriesToday ?? 0} motor inquiries today
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl p-4">
+              <p className="text-[11px] text-[#5C665F] dark:text-[#98A69D]">Verified Paid Revenue (All-Time)</p>
+              <p className="text-2xl font-mono font-bold text-[#275A39] dark:text-[#D8FF3E] mt-1">
+                {formatMoney(dailyActivity?.verifiedPaidRevenueEtb ?? 0, currency, rates)}
+              </p>
+              <p className="text-[11px] text-[#616B64] dark:text-[#98A69D] mt-0.5">
+                Today Verified: {formatMoney(dailyActivity?.revenueTodayEtb ?? 0, currency, rates)}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl p-4">
+              <p className="text-[11px] text-[#5C665F] dark:text-[#98A69D]">Live Motor &amp; Spare Inventory</p>
+              <p className="text-2xl font-mono font-bold text-[#121A15] dark:text-white mt-1">
+                {dailyActivity?.activeMotorListings ?? 0} / {dailyActivity?.activeSparePartProducts ?? 0}
+              </p>
+              <p className="text-[11px] text-[#616B64] dark:text-[#98A69D] mt-0.5">
+                Motors / Approved Automotive SKUs
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl p-4 flex flex-col justify-between">
+              <div>
+                <p className="text-[11px] text-[#5C665F] dark:text-[#98A69D]">Open Missing Part Requests</p>
+                <p className="text-2xl font-mono font-bold text-amber-600 dark:text-amber-400 mt-1">
+                  {dailyActivity?.openMissingPartRequests ?? missingPartRequests.filter((m) => m.status === 'open').length}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadMotorBackup}
+                className="mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFF1EA] dark:bg-[#1D2A23] text-xs font-semibold text-[#121A15] dark:text-white"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Backup Motor DB JSON</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Persistent Background AI Workers */}
+          <div className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E4E6DF] dark:border-[#24322A] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#121A15] dark:text-[#F1F5F2]">
+                  Persistent AI Automation Workers (Server-Side)
+                </h2>
+                <p className="text-[11px] text-[#616B64] dark:text-[#98A69D]">
+                  Operate 24/7 even when owner is offline; guardrailed against autonomous payouts, refunds, or ownership transfers.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E4E6DF] dark:border-[#24322A] bg-[#F7F7F4] dark:bg-[#19241E] text-[#5C665F] dark:text-[#98A69D]">
+                    <th className="py-2.5 px-4 font-medium">Worker</th>
+                    <th className="py-2.5 px-4 font-medium">State</th>
+                    <th className="py-2.5 px-4 font-medium">Last Summary</th>
+                    <th className="py-2.5 px-4 font-medium">Last Run / Runs</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Controls</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECEEE7] dark:divide-[#223028]">
+                  {motorWorkers.map((w) => (
+                    <tr key={w.worker_key}>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-[#121A15] dark:text-[#F1F5F2]">{w.display_name}</p>
+                        <p className="text-[11px] text-[#616B64] dark:text-[#98A69D]">{w.description}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
+                            w.enabled ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300' : 'bg-gray-200 text-gray-700'
+                          }`}
+                        >
+                          {w.enabled ? `Enabled · ${w.interval_minutes}m` : 'Paused'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-[11px] text-[#424B45] dark:text-[#C5D0C9] max-w-xs">
+                        {w.last_summary || w.last_status}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-[#616B64] dark:text-[#98A69D]">
+                        {w.last_run_at ? w.last_run_at.slice(0, 19).replace('T', ' ') : 'Pending'} · {w.runs_count}x
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={workerActionBusy === w.worker_key}
+                          onClick={() => handleWorkerAction(w.worker_key, { enabled: !w.enabled })}
+                          className="px-2.5 py-1 rounded bg-[#EFF1EA] dark:bg-[#1D2A23] text-[#121A15] dark:text-white font-semibold"
+                        >
+                          {w.enabled ? 'Pause' : 'Enable'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={workerActionBusy === w.worker_key}
+                          onClick={() => handleWorkerAction(w.worker_key, { runNow: true })}
+                          className="px-2.5 py-1 rounded bg-[#121A15] dark:bg-[#D8FF3E] text-white dark:text-[#121A15] font-semibold"
+                        >
+                          {workerActionBusy === w.worker_key ? 'Running...' : 'Run Now'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Pricing & Approval Rules */}
+            <form
+              onSubmit={handleSavePricingRules}
+              className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl p-5 space-y-4 text-xs"
+            >
+              <h2 className="font-display text-base font-semibold text-[#121A15] dark:text-[#F1F5F2]">
+                Pricing Rules, Margins &amp; Approval Guardrails
+              </h2>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-[#5C665F] dark:text-[#98A69D] mb-1">Min Margin (%)</label>
+                  <input
+                    type="number"
+                    value={pricingRules.motor_min_margin_pct}
+                    onChange={(e) => setPricingRules({ ...pricingRules, motor_min_margin_pct: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#5C665F] dark:text-[#98A69D] mb-1">Max Markup (%)</label>
+                  <input
+                    type="number"
+                    value={pricingRules.motor_max_markup_pct}
+                    onChange={(e) => setPricingRules({ ...pricingRules, motor_max_markup_pct: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#5C665F] dark:text-[#98A69D] mb-1">Anomaly Discount Flag (%)</label>
+                  <input
+                    type="number"
+                    value={pricingRules.motor_anomaly_discount_pct}
+                    onChange={(e) => setPricingRules({ ...pricingRules, motor_anomaly_discount_pct: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#5C665F] dark:text-[#98A69D] mb-1">Default Commission Rate (0–1)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="0.5"
+                    value={pricingRules.motor_default_commission_rate}
+                    onChange={(e) => setPricingRules({ ...pricingRules, motor_default_commission_rate: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[#121A15] dark:text-[#F1F5F2]">
+                <input
+                  type="checkbox"
+                  checked={pricingRules.motor_require_admin_approval === '1'}
+                  onChange={(e) =>
+                    setPricingRules({ ...pricingRules, motor_require_admin_approval: e.target.checked ? '1' : '0' })
+                  }
+                />
+                <span>Require owner approval before unverified seller motor listings publish publicly</span>
+              </label>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-[#121A15] dark:bg-[#D8FF3E] text-white dark:text-[#121A15] font-semibold"
+              >
+                Save Pricing Rules
+              </button>
+            </form>
+
+            {/* Missing Part Requests */}
+            <div className="bg-white dark:bg-[#141D18] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl p-5 space-y-3 text-xs">
+              <h2 className="font-display text-base font-semibold text-[#121A15] dark:text-[#F1F5F2]">
+                Buyer Missing Part Requests ({missingPartRequests.length})
+              </h2>
+              {missingPartRequests.length === 0 ? (
+                <p className="text-[#616B64] dark:text-[#98A69D]">No missing part sourcing requests submitted yet.</p>
+              ) : (
+                <div className="space-y-2.5 max-h-80 overflow-y-auto">
+                  {missingPartRequests.map((reqItem) => (
+                    <div
+                      key={reqItem.id}
+                      className="p-3 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#E4E6DF] dark:border-[#24322A] rounded-lg space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#121A15] dark:text-white">
+                          {reqItem.part_name} {reqItem.oem_number ? `(${reqItem.oem_number})` : ''}
+                        </span>
+                        <span className="uppercase font-mono text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-[#141D18]">
+                          {reqItem.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#525D55] dark:text-[#A4B2A9]">
+                        {reqItem.bike_brand} {reqItem.bike_model} {reqItem.bike_year || ''} · {reqItem.city} ·{' '}
+                        {reqItem.buyer_name} ({reqItem.buyer_phone})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {(['matched', 'quoted', 'fulfilled', 'closed'] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleUpdateMissingPartStatus(reqItem.id, st)}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#2A3A31] capitalize text-[11px]"
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

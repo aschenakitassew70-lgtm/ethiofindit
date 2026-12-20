@@ -52,6 +52,7 @@ import type { DiscoveryItem } from '../types/discovery';
 import { ZeroResultRescueBox } from './ZeroResultRescueBox';
 import { DynamicShoppingShelves } from './ShoppingShelves';
 import { BudgetShopStudio } from './BudgetShopStudio';
+import { MotorcyclesHomepagePromoCard } from './MotorcyclesSupermarketIcons';
 
 interface CatalogSectionProps {
   products: Product[];
@@ -108,6 +109,9 @@ interface CatalogSectionProps {
   onOpenOpportunityEngine?: () => void;
   onOpenMoneyBridge?: () => void;
   onOpenFirstMoney?: () => void;
+  onOpenMotorcyclesSupermarket?: () => void;
+  onOpenInventoryManager?: () => void;
+  onOpenMotorExchange?: () => void;
   catalogVersion?: number;
 }
 
@@ -181,6 +185,9 @@ export function CatalogSection({
   onOpenOpportunityEngine,
   onOpenMoneyBridge,
   onOpenFirstMoney,
+  onOpenMotorcyclesSupermarket,
+  onOpenInventoryManager,
+  onOpenMotorExchange,
   catalogVersion = 0,
 }: CatalogSectionProps) {
   const t = COPY[language];
@@ -555,6 +562,16 @@ export function CatalogSection({
 
       {/* 3. "WHY TRUST ETHIO FIND IT?" TRUST BAR */}
       <WhyTrustEthioFindItBar language={language} />
+
+      {/* 3B. PERMANENT DEPARTMENT PROMO: MOTORCYCLES & SPARE PARTS SUPERMARKET */}
+      {onOpenMotorcyclesSupermarket && onOpenInventoryManager && onOpenMotorExchange && (
+        <MotorcyclesHomepagePromoCard
+          language={language}
+          onOpenSupermarket={onOpenMotorcyclesSupermarket}
+          onOpenInventoryManager={onOpenInventoryManager}
+          onOpenMotorExchange={onOpenMotorExchange}
+        />
+      )}
 
       {/* 4. VISUAL ONE-TAP CATEGORY GRID */}
       <VisualOneTapCategoryGrid
@@ -2235,10 +2252,16 @@ export function CategoriesDirectoryView({
   categories,
   language,
   onSelectCategory,
+  onOpenMotorcyclesSupermarket,
+  onOpenInventoryManager,
+  onOpenMotorExchange,
 }: {
   categories: Category[];
   language: LanguageCode;
   onSelectCategory: (slug: string) => void;
+  onOpenMotorcyclesSupermarket?: () => void;
+  onOpenInventoryManager?: () => void;
+  onOpenMotorExchange?: () => void;
 }) {
   const groups = useMemo(() => {
     const map = new Map<string, Category[]>();
@@ -2260,6 +2283,15 @@ export function CategoriesDirectoryView({
           Select any category to inspect verified retail, local Ethiopian craft, vehicles, real estate, services, and B2B wholesale inventory.
         </p>
       </div>
+
+      {onOpenMotorcyclesSupermarket && onOpenInventoryManager && onOpenMotorExchange && (
+        <MotorcyclesHomepagePromoCard
+          language={language}
+          onOpenSupermarket={onOpenMotorcyclesSupermarket}
+          onOpenInventoryManager={onOpenInventoryManager}
+          onOpenMotorExchange={onOpenMotorExchange}
+        />
+      )}
 
       <div className="space-y-8">
         {groups.map(([groupName, cats]) => (

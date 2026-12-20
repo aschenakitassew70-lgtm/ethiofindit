@@ -403,21 +403,34 @@ export function SubmitImportCenter({
 
   async function handleImageUpload(file: File | null) {
     if (!file || !authToken) return;
+    if (file.size > 2.4 * 1024 * 1024) {
+      const msg = `${file.name} exceeds 2.4MB limit.`;
+      setMError(msg);
+      logError('image_upload', '/api/uploads/image', 'POST', 400, msg);
+      return;
+    }
     setMUploadingImg(true);
     setMError('');
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await fetch('/api/upload', {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read selected image file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/uploads/image', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-        body: form,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ dataUrl, filename: file.name }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) {
         const msg = data.error || 'Image upload failed.';
         setMError(msg);
-        logError('image_upload', '/api/upload', 'POST', res.status, msg);
+        logError('image_upload', '/api/uploads/image', 'POST', res.status, msg);
         return;
       }
       setMImageUrl(String(data.url));
@@ -425,7 +438,7 @@ export function SubmitImportCenter({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Image upload network error.';
       setMError(msg);
-      logError('image_upload', '/api/upload', 'POST', 0, msg);
+      logError('image_upload', '/api/uploads/image', 'POST', 0, msg);
     } finally {
       setMUploadingImg(false);
     }

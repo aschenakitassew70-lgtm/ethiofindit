@@ -59,6 +59,7 @@ import { MoneyHunterAiWidget } from './components/MoneyHunterAiWidget';
 import { SponsorInquiryModal } from './components/SponsorInquiryModal';
 import { MotorsPortal } from './components/MotorsPortal';
 import { MotorExchangePortal } from './components/MotorExchangePortal';
+import { MotorcyclesSupermarketPortal } from './components/MotorcyclesSupermarketPortal';
 import { CarsPortal } from './components/CarsPortal';
 import { RealEstatePortal } from './components/RealEstatePortal';
 import { ElectronicsPortal } from './components/ElectronicsPortal';
@@ -124,6 +125,8 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'marketplace',
   'categories',
   'motor-exchange',
+  'motorcycles-spare-parts',
+  'inventory-manager',
   'motors',
   'cars',
   'real-estate',
@@ -169,6 +172,16 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: 'FINDIT Motor Exchange 2070 · Motorcycles, Electric Bikes, Bajaj & Gear | Ethio Find It',
     description:
       'Shop sport, street, commuter, touring, adventure, off-road, electric motorcycles, scooters, three-wheelers, spare parts, helmets, and certified repair services across Ethiopia.',
+  },
+  'motorcycles-spare-parts': {
+    title: 'MOTORCYCLES & SPARE PARTS Supermarket · 30 Categories & 19 Brands | Ethio Find It',
+    description:
+      'Search 1,200+ OEM & aftermarket motorcycle spare parts across 30 categories and 19 manufacturers including Bajaj, TVS, Honda, Yamaha, Suzuki, KTM, BMW & EVs in Ethiopia.',
+  },
+  'inventory-manager': {
+    title: 'CHATGPT — FINDIT INVENTORY MANAGER · Autonomous Inventory Growth Command | Ethio Find It',
+    description:
+      'Autonomous inventory discovery, deduplication, compatibility indexing, and supplier approval dashboard for FINDIT ETHIO.',
   },
   'global-hub': {
     title: 'FINDIT GLOBAL · 10 Divisions & 100 Capabilities | Ethio Find It',
@@ -296,7 +309,9 @@ function resolveOpportunitySlugFromPath(pathname: string): string | null {
 function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   const cleanSlug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
   if (cleanSlug === 'owner' || cleanSlug === 'owner-control') return 'owner';
-  if (cleanSlug === 'motor-exchange') return 'motor-exchange';
+  if (cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
+  if (cleanSlug === 'motorcycles-spare-parts' || cleanSlug.startsWith('motorcycles-spare-parts/')) return 'motorcycles-spare-parts';
+  if (cleanSlug === 'inventory-manager') return 'inventory-manager';
   if (cleanSlug === 'project-files' || cleanSlug === 'admin/project-files') return 'project-files';
   if (cleanSlug === 'admin/money-radar') return 'money-radar';
   if (cleanSlug === 'admin/growth-command') return 'growth-command';
@@ -331,6 +346,53 @@ export default function App() {
   const [opportunitySlug, setOpportunitySlug] = useState<string | null>(() => {
     try {
       return resolveOpportunitySlugFromPath(window.location.pathname || '/');
+    } catch {
+      return null;
+    }
+  });
+  const [motorRouteCategory, setMotorRouteCategory] = useState<string>(() => {
+    try {
+      const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      if (p.toLowerCase().startsWith('motor-exchange/category/')) {
+        return decodeURIComponent(p.slice('motor-exchange/category/'.length));
+      }
+      return 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const [motorRouteSlug, setMotorRouteSlug] = useState<string | null>(() => {
+    try {
+      const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      if (p.toLowerCase().startsWith('motor-exchange/') && !p.toLowerCase().startsWith('motor-exchange/category/')) {
+        return decodeURIComponent(p.slice('motor-exchange/'.length));
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const [supermarketCatSlug, setSupermarketCatSlug] = useState<string | null>(() => {
+    try {
+      const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      if (p.toLowerCase().startsWith('motorcycles-spare-parts/category/')) {
+        return decodeURIComponent(p.slice('motorcycles-spare-parts/category/'.length));
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const [supermarketProdSlug, setSupermarketProdSlug] = useState<string | null>(() => {
+    try {
+      const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      if (
+        p.toLowerCase().startsWith('motorcycles-spare-parts/') &&
+        !p.toLowerCase().startsWith('motorcycles-spare-parts/category/')
+      ) {
+        return decodeURIComponent(p.slice('motorcycles-spare-parts/'.length));
+      }
+      return null;
     } catch {
       return null;
     }
@@ -935,6 +997,27 @@ export default function App() {
     const onPopState = () => {
       const p = window.location.pathname || '/';
       setOpportunitySlug(resolveOpportunitySlugFromPath(p));
+      const clean = p.replace(/^\/+|\/+$/g, '');
+      if (clean.toLowerCase().startsWith('motor-exchange/category/')) {
+        setMotorRouteCategory(decodeURIComponent(clean.slice('motor-exchange/category/'.length)));
+        setMotorRouteSlug(null);
+      } else if (clean.toLowerCase().startsWith('motor-exchange/')) {
+        setMotorRouteSlug(decodeURIComponent(clean.slice('motor-exchange/'.length)));
+        setMotorRouteCategory('all');
+      } else {
+        setMotorRouteCategory('all');
+        setMotorRouteSlug(null);
+      }
+      if (clean.toLowerCase().startsWith('motorcycles-spare-parts/category/')) {
+        setSupermarketCatSlug(decodeURIComponent(clean.slice('motorcycles-spare-parts/category/'.length)));
+        setSupermarketProdSlug(null);
+      } else if (clean.toLowerCase().startsWith('motorcycles-spare-parts/')) {
+        setSupermarketProdSlug(decodeURIComponent(clean.slice('motorcycles-spare-parts/'.length)));
+        setSupermarketCatSlug(null);
+      } else {
+        setSupermarketCatSlug(null);
+        setSupermarketProdSlug(null);
+      }
       const resolved = resolveTabFromLocation(p, window.location.search || '');
       setActiveTab(resolved);
     };
@@ -1046,6 +1129,10 @@ export default function App() {
               ? '/owner'
               : nextTab === 'motor-exchange'
                 ? '/motor-exchange'
+              : nextTab === 'motorcycles-spare-parts'
+                ? '/motorcycles-spare-parts'
+              : nextTab === 'inventory-manager'
+                ? '/inventory-manager'
               : nextTab === 'project-files'
                 ? '/admin/project-files'
               : nextTab === 'money-radar'
@@ -1347,6 +1434,9 @@ export default function App() {
             onOpenEarnWithFindit={() => handleTabNavigate('earn-with-findit')}
             onOpenMoneyBridge={() => handleTabNavigate('money-bridge')}
             onOpenFirstMoney={() => handleTabNavigate('first-money')}
+            onOpenMotorcyclesSupermarket={() => handleTabNavigate('motorcycles-spare-parts')}
+            onOpenInventoryManager={() => handleTabNavigate('inventory-manager')}
+            onOpenMotorExchange={() => handleTabNavigate('motor-exchange')}
           />
         )}
 
@@ -1410,8 +1500,39 @@ export default function App() {
             user={user}
             token={authToken}
             rates={rates}
+            initialCategory={motorRouteCategory}
+            initialSlug={motorRouteSlug}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
+            onAddToCart={(p, q) => handleAddToCart(p, q)}
+            onBuyNow={(p, q) => {
+              handleAddToCart(p, q);
+              setCartOpen(true);
+            }}
             onBack={() => handleTabNavigate('marketplace')}
             onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {(activeTab === 'motorcycles-spare-parts' || activeTab === 'inventory-manager') && (
+          <MotorcyclesSupermarketPortal
+            language={language}
+            currency={currency}
+            rates={rates}
+            user={user}
+            token={authToken}
+            initialView={activeTab === 'inventory-manager' ? 'inventory-manager' : 'supermarket'}
+            initialCategorySlug={supermarketCatSlug}
+            initialProductSlug={supermarketProdSlug}
+            onBack={() => handleTabNavigate('marketplace')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onOpenMotorExchange={() => handleTabNavigate('motor-exchange')}
+            onAddToCart={(p, q) => handleAddToCart(p, q)}
+            onBuyNow={(p, q) => {
+              handleAddToCart(p, q);
+              setCartOpen(true);
+            }}
             onNotify={notify}
           />
         )}
@@ -1422,10 +1543,16 @@ export default function App() {
             currency={currency}
             rates={rates}
             user={user}
+            authToken={authToken}
             onOpenAuth={() => setAuthOpen(true)}
             onOpenPostListing={() => setPostListingOpen(true)}
             onSelectProduct={handleSelectProduct}
             onOpenChat={handleOpenProductChat}
+            onAddToCart={(p, q) => handleAddToCart(p, q)}
+            onBuyNow={(p, q) => {
+              handleAddToCart(p, q);
+              setCartOpen(true);
+            }}
             onLockDeal={(p) =>
               setLockDealTarget({
                 product: p,
@@ -1539,6 +1666,9 @@ export default function App() {
               setSelectedCategory(slug);
               setActiveTab('marketplace');
             }}
+            onOpenMotorcyclesSupermarket={() => setActiveTab('motorcycles-spare-parts')}
+            onOpenInventoryManager={() => setActiveTab('inventory-manager')}
+            onOpenMotorExchange={() => setActiveTab('motor-exchange')}
           />
         )}
 
@@ -2281,6 +2411,12 @@ export default function App() {
                 Marketplace Verticals
               </p>
               <div className="flex flex-col gap-1">
+                <a href="/motorcycles-spare-parts" onClick={(e) => { e.preventDefault(); handleTabNavigate('motorcycles-spare-parts'); }} className="hover:text-[#52A4FF] font-semibold text-[#7DD3FC]">
+                  MOTORCYCLES &amp; SPARE PARTS (30 Aisles)
+                </a>
+                <a href="/inventory-manager" onClick={(e) => { e.preventDefault(); handleTabNavigate('inventory-manager'); }} className="hover:text-teal-300 font-medium text-teal-200">
+                  CHATGPT — FINDIT INVENTORY MANAGER
+                </a>
                 <a href="/motor-exchange" onClick={(e) => { e.preventDefault(); handleTabNavigate('motor-exchange'); }} className="hover:text-[#52A4FF] font-medium text-[#E6ECF4]">
                   FINDIT Motor Exchange 2070
                 </a>

@@ -93,7 +93,7 @@ import {
   getConnectorStatuses,
   searchEbayBrowseApi,
 } from './src/server/connectors.ts';
-import { db, hashPassword, hashToken, initDatabase, verifyPassword } from './src/server/db.ts';
+import { db, hashPassword, hashToken, initDatabase, recordInventoryChange, verifyPassword } from './src/server/db.ts';
 import {
   checkSocketRateLimit,
   pushSocketEvent,
@@ -151,7 +151,11 @@ import {
   registerDomainControlRoutes,
 } from './src/server/domainControlEngine.ts';
 import { registerProjectFilesRoutes } from './src/server/projectFilesEngine.ts';
-import { registerMotorExchangeRoutes } from './src/server/motorExchangeEngine.ts';
+import { motorExchangeDb, registerMotorExchangeRoutes, syncProductToMotorListing } from './src/server/motorExchangeEngine.ts';
+import {
+  registerSupermarketAndInventoryAgentRoutes,
+  startChatGptInventoryScheduler,
+} from './src/server/chatgptInventoryAgent.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -163,6 +167,7 @@ import {
   resolveCategorySlugFromDepartment,
   resolveDepartmentFromCategorySlug,
 } from './src/lib/catalogSchema.ts';
+import { registerFaioeRoutes } from './findit-ai-opportunity-engine/backend/server.ts';
 
 const SUPPORT_PHONE = '0716904480';
 const TELEBIRR_PAYMENT_PHONE = '0900094852';
@@ -1382,9 +1387,19 @@ function rollbackUnsettledOrder(orderId: number): void {
       .all(orderId) as Array<{ product_id: number; quantity: number; is_digital: number }>;
     for (const it of orderedItems) {
       if (!it.is_digital) {
+        const beforeProd = db.prepare('SELECT stock FROM products WHERE id = ?').get(it.product_id) as { stock: number } | undefined;
         db.prepare(
           'UPDATE products SET stock = stock + ?, sales_count = MAX(0, sales_count - ?) WHERE id = ?'
         ).run(it.quantity, it.quantity, it.product_id);
+        recordInventoryChange({
+          productId: it.product_id,
+          delta: it.quantity,
+          previousStock: Number(beforeProd?.stock ?? 0),
+          newStock: Number(beforeProd?.stock ?? 0) + it.quantity,
+          reason: 'payment_gateway_rollback',
+          referenceId: `order:${orderId}`,
+        });
+        syncProductToMotorListing(it.product_id);
       }
     }
   });
@@ -1404,12 +1419,17 @@ function calculateShippingAndTax(
       taxEtb: Math.round(subtotalEtb * 0.15),
     };
   }
+  const normalizedMethod = (shippingMethod || '').trim().toLowerCase();
+  const isPickup = normalizedMethod.includes('pickup');
   const normalizedCountry = (country || 'Ethiopia').trim().toLowerCase();
   const normalizedCity = (city || 'Addis Ababa').trim().toLowerCase();
   let shippingFeeEtb = 180;
   let taxRate = 0.15;
 
-  if (normalizedCountry === 'ethiopia') {
+  if (isPickup) {
+    shippingFeeEtb = 0;
+    taxRate = normalizedCountry === 'ethiopia' ? 0.15 : 0.16;
+  } else if (normalizedCountry === 'ethiopia') {
     if (normalizedCity.includes('addis')) {
       shippingFeeEtb = shippingMethod === 'Express Same-Day' ? 350 : subtotalEtb >= 8000 ? 0 : 150;
     } else {
@@ -2871,6 +2891,21 @@ app.post('/api/products', requireRole(['seller', 'admin']), (req: AuthedRequest,
   }
 
   const created = db.prepare('SELECT * FROM products WHERE id = ?').get(productId) as Record<string, unknown>;
+  const initialStock = Number(created.stock ?? 0);
+  if (initialStock > 0) {
+    recordInventoryChange({
+      productId,
+      delta: initialStock,
+      previousStock: 0,
+      newStock: initialStock,
+      reason: 'product_created',
+      referenceId: `product:${productId}`,
+      actorUserId: user.id,
+    });
+  }
+  if (categorySlug === 'automotive-motorcycle') {
+    syncProductToMotorListing(productId);
+  }
   if (approvalStatus === 'approved') {
     matchSavedSearchesAndAlerts({
       id: productId,
@@ -2892,7 +2927,7 @@ app.post('/api/products', requireRole(['seller', 'admin']), (req: AuthedRequest,
 app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedRequest, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(id) as
-    | { id: number; seller_id: number | null; title: string; price_etb: number; approval_status: string }
+    | { id: number; seller_id: number | null; title: string; price_etb: number; stock: number; approval_status: string; category_slug: string }
     | undefined;
   if (!existing) {
     res.status(404).json({ error: 'Product not found.' });
@@ -3114,6 +3149,23 @@ app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedReq
     ).run(id, Number(existing.price_etb), newPriceEtb, req.user!.id);
   }
 
+  const prevStockVal = Number(existing.stock ?? 0);
+  const nextStockVal = Number(updated.stock ?? prevStockVal);
+  if (nextStockVal !== prevStockVal) {
+    recordInventoryChange({
+      productId: id,
+      delta: nextStockVal - prevStockVal,
+      previousStock: prevStockVal,
+      newStock: nextStockVal,
+      reason: 'manual_seller_admin_edit',
+      referenceId: `product:${id}`,
+      actorUserId: req.user!.id,
+    });
+  }
+  if (String(updated.category_slug || '') === 'automotive-motorcycle') {
+    syncProductToMotorListing(id);
+  }
+
   const droppedPrice =
     newPriceEtb !== null && Number(existing.price_etb) > 0 && newPriceEtb < Number(existing.price_etb);
   if ((droppedPrice || newlyApproved) && String(updated.approval_status) === 'approved') {
@@ -3136,6 +3188,32 @@ app.patch('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedReq
 
   runCatalogSyncJob();
   res.json({ product: enrichProduct(updated) });
+});
+
+app.get('/api/products/:id/inventory-history', requireRole(['seller', 'admin']), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT id, seller_id, title, stock FROM products WHERE id = ?').get(id) as
+    | { id: number; seller_id: number | null; title: string; stock: number }
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Product not found.' });
+    return;
+  }
+  if (req.user!.role !== 'admin' && existing.seller_id !== req.user!.id) {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+  const history = db
+    .prepare(
+      `SELECT h.*, u.name as actor_name
+       FROM inventory_history h
+       LEFT JOIN users u ON u.id = h.actor_user_id
+       WHERE h.product_id = ?
+       ORDER BY h.id DESC
+       LIMIT 100`
+    )
+    .all(id);
+  res.json({ product: existing, history });
 });
 
 app.delete('/api/products/:id', requireRole(['seller', 'admin']), (req: AuthedRequest, res) => {
@@ -3247,6 +3325,7 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
     paymentEvidence,
     referralCode,
     promoCode,
+    idempotencyKey,
     items,
   } = req.body as {
     buyerName?: string;
@@ -3262,6 +3341,7 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
     paymentEvidence?: string;
     referralCode?: string;
     promoCode?: string;
+    idempotencyKey?: string;
     items?: Array<{ productId: number; quantity: number }>;
   };
 
@@ -3272,6 +3352,24 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
   if (!Array.isArray(items) || !items.length) {
     res.status(400).json({ error: 'Your cart is empty.' });
     return;
+  }
+
+  const cleanIdempotencyKey = String(idempotencyKey || req.headers['x-idempotency-key'] || '').trim().slice(0, 80);
+  if (cleanIdempotencyKey) {
+    const existingDup = db
+      .prepare('SELECT * FROM orders WHERE idempotency_key = ? LIMIT 1')
+      .get(cleanIdempotencyKey) as Record<string, unknown> | undefined;
+    if (existingDup) {
+      const existingItems = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(Number(existingDup.id));
+      const existingSellerOrders = db
+        .prepare('SELECT * FROM seller_orders WHERE master_order_id = ?')
+        .all(Number(existingDup.id));
+      res.status(200).json({
+        order: { ...existingDup, items: existingItems, seller_orders: existingSellerOrders },
+        deduplicated: true,
+      });
+      return;
+    }
   }
 
   const method = paymentMethod || 'cod';
@@ -3333,6 +3431,7 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
       sellerId: number | null;
       sellerName: string;
       commissionRate: number;
+      previousStock: number;
     }
 
     const sellerGroups = new Map<string, ResolvedLine[]>();
@@ -3390,6 +3489,7 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
         sellerId: prod.seller_id,
         sellerName: prod.seller_name || 'FINDIT ETHIO Direct',
         commissionRate: prod.commission_rate,
+        previousStock: Number(prod.stock || 0),
       });
       sellerGroups.set(sellerKey, list);
     }
@@ -3439,8 +3539,9 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
           order_number, buyer_id, buyer_name, buyer_phone, buyer_email,
           delivery_city, delivery_country, delivery_address, shipping_method,
           shipping_fee_etb, tax_etb, discount_etb, promo_code, subtotal_etb, total_etb,
-          currency, payment_method, payment_reference, payment_evidence, referral_code, payment_status, order_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          currency, payment_method, payment_reference, payment_evidence, referral_code,
+          idempotency_key, payment_status, order_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         orderNumber,
@@ -3463,6 +3564,7 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
         (paymentReference || '').trim(),
         cleanEvidence,
         cleanRefCode,
+        cleanIdempotencyKey,
         paymentStatus,
         'placed'
       );
@@ -3591,9 +3693,22 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
           item.sellerId
         );
         if (!item.isDigital) {
-          db.prepare(
-            'UPDATE products SET stock = MAX(0, stock - ?), sales_count = sales_count + ? WHERE id = ?'
-          ).run(item.quantity, item.quantity, item.productId);
+          const stockUpd = db.prepare(
+            'UPDATE products SET stock = stock - ?, sales_count = sales_count + ? WHERE id = ? AND stock >= ?'
+          ).run(item.quantity, item.quantity, item.productId, item.quantity);
+          if (stockUpd.changes === 0) {
+            throw new Error(`Insufficient stock for "${item.title}".`);
+          }
+          recordInventoryChange({
+            productId: item.productId,
+            delta: -item.quantity,
+            previousStock: item.previousStock,
+            newStock: Math.max(0, item.previousStock - item.quantity),
+            reason: 'order_placed',
+            referenceId: orderNumber,
+            actorUserId: req.user?.id ?? null,
+          });
+          syncProductToMotorListing(item.productId);
         } else {
           db.prepare('UPDATE products SET sales_count = sales_count + ? WHERE id = ?').run(
             item.quantity,
@@ -3741,6 +3856,22 @@ app.post('/api/orders', ordersLimiter, attachUser, async (req: AuthedRequest, re
       ...(chapaCheckoutUrl ? { chapaCheckoutUrl } : {}),
     });
   } catch (err) {
+    if (cleanIdempotencyKey && err instanceof Error && err.message.includes('idempotency_key')) {
+      const existingDup = db
+        .prepare('SELECT * FROM orders WHERE idempotency_key = ? LIMIT 1')
+        .get(cleanIdempotencyKey) as Record<string, unknown> | undefined;
+      if (existingDup) {
+        const existingItems = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(Number(existingDup.id));
+        const existingSellerOrders = db
+          .prepare('SELECT * FROM seller_orders WHERE master_order_id = ?')
+          .all(Number(existingDup.id));
+        res.status(200).json({
+          order: { ...existingDup, items: existingItems, seller_orders: existingSellerOrders },
+          deduplicated: true,
+        });
+        return;
+      }
+    }
     res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to process order.' });
   }
 });
@@ -3990,11 +4121,22 @@ app.patch('/api/seller-orders/:id', requireRole(['seller', 'admin']), (req: Auth
         .all(id) as Array<{ product_id: number; quantity: number; is_digital: number }>;
       for (const it of items) {
         if (!it.is_digital) {
+          const prevProd = db.prepare('SELECT stock FROM products WHERE id = ?').get(it.product_id) as { stock: number } | undefined;
           db.prepare('UPDATE products SET stock = stock + ?, sales_count = MAX(0, sales_count - ?) WHERE id = ?').run(
             it.quantity,
             it.quantity,
             it.product_id
           );
+          recordInventoryChange({
+            productId: it.product_id,
+            delta: it.quantity,
+            previousStock: Number(prevProd?.stock ?? 0),
+            newStock: Number(prevProd?.stock ?? 0) + it.quantity,
+            reason: 'seller_order_cancelled',
+            referenceId: so.seller_order_number,
+            actorUserId: req.user!.id,
+          });
+          syncProductToMotorListing(it.product_id);
         }
       }
       db.prepare("UPDATE commissions SET status = 'voided' WHERE seller_order_id = ?").run(id);
@@ -4111,11 +4253,22 @@ app.post('/api/orders/:id/cancel', requireAuth, (req: AuthedRequest, res) => {
       .all(id) as Array<{ product_id: number; quantity: number; is_digital: number }>;
     for (const it of items) {
       if (!it.is_digital) {
+        const prevProd = db.prepare('SELECT stock FROM products WHERE id = ?').get(it.product_id) as { stock: number } | undefined;
         db.prepare('UPDATE products SET stock = stock + ?, sales_count = MAX(0, sales_count - ?) WHERE id = ?').run(
           it.quantity,
           it.quantity,
           it.product_id
         );
+        recordInventoryChange({
+          productId: it.product_id,
+          delta: it.quantity,
+          previousStock: Number(prevProd?.stock ?? 0),
+          newStock: Number(prevProd?.stock ?? 0) + it.quantity,
+          reason: 'buyer_order_cancelled',
+          referenceId: order.order_number,
+          actorUserId: req.user!.id,
+        });
+        syncProductToMotorListing(it.product_id);
       }
     }
   });
@@ -4125,21 +4278,81 @@ app.post('/api/orders/:id/cancel', requireAuth, (req: AuthedRequest, res) => {
 
 app.patch('/api/orders/:id/status', requireRole(['admin']), (req: AuthedRequest, res) => {
   const id = Number(req.params.id);
-  const { order_status, payment_status } = req.body as {
+  const { order_status, payment_status, verification_note, payment_reference, payment_evidence } = req.body as {
     order_status?: string;
     payment_status?: string;
+    verification_note?: string;
+    payment_reference?: string;
+    payment_evidence?: string;
   };
-  const order = db.prepare('SELECT id, order_number, payment_status FROM orders WHERE id = ?').get(id) as
-    | { id: number; order_number: string; payment_status: string }
+  const order = db
+    .prepare('SELECT id, order_number, order_status, payment_status, payment_method, payment_reference, payment_evidence FROM orders WHERE id = ?')
+    .get(id) as
+    | {
+        id: number;
+        order_number: string;
+        order_status: string;
+        payment_status: string;
+        payment_method: string;
+        payment_reference: string;
+        payment_evidence: string;
+      }
     | undefined;
   if (!order) {
     res.status(404).json({ error: 'Order not found.' });
     return;
   }
 
+  // Enforce strict verified payment evidence rule before ever marking an order 'paid'
+  if (payment_status === 'paid') {
+    const effectiveMethod = String(order.payment_method || 'cod');
+    const effectiveRef = String(payment_reference ?? order.payment_reference ?? '').trim();
+    const effectiveNote = String(verification_note || payment_evidence || order.payment_evidence || '').trim();
+    const effectiveOrderStatus = order_status || order.order_status;
+
+    if (effectiveMethod === 'telebirr_manual' || effectiveMethod === 'cbe_birr_manual') {
+      if (!isValidPaymentReference(effectiveRef)) {
+        res.status(400).json({
+          error: 'Cannot mark manual Telebirr/CBE order paid without a verified transaction reference (>= 6 characters).',
+        });
+        return;
+      }
+      if (effectiveNote.length < 4) {
+        res.status(400).json({
+          error: 'Cannot mark manual payment paid without Admin verification note or payment evidence.',
+        });
+        return;
+      }
+    } else if (effectiveMethod === 'cod') {
+      if (effectiveOrderStatus !== 'delivered' && effectiveNote.length < 4) {
+        res.status(400).json({
+          error: 'Cannot mark Cash on Delivery paid before delivery is confirmed or a cash receipt verification note is provided.',
+        });
+        return;
+      }
+    } else if (!effectiveRef && effectiveNote.length < 4) {
+      res.status(400).json({
+        error: 'Cannot mark gateway order paid without verified gateway transaction reference or verification note.',
+      });
+      return;
+    }
+  }
+
   if (order_status && ['placed', 'processing', 'shipped', 'delivered', 'disputed', 'cancelled'].includes(order_status)) {
     db.prepare('UPDATE orders SET order_status = ? WHERE id = ?').run(order_status, id);
     if (order_status === 'delivered') {
+      db.prepare(
+        `UPDATE seller_orders
+         SET fulfillment_status = 'delivered', completed_at = COALESCE(completed_at, datetime('now'))
+         WHERE master_order_id = ? AND fulfillment_status != 'cancelled'`
+      ).run(id);
+      if (order.payment_status === 'paid' || payment_status === 'paid') {
+        releaseEscrowForOrder(id);
+        const childOrders = db.prepare('SELECT id FROM seller_orders WHERE master_order_id = ?').all(id) as Array<{ id: number }>;
+        for (const so of childOrders) {
+          reconcileCommission(so.id);
+        }
+      }
       reconcileOrderReferralCommissions(id);
     }
     logAudit(req.user!, 'order_status_updated', 'order', id, `Status set to ${order_status}`);
@@ -4148,24 +4361,45 @@ app.patch('/api/orders/:id/status', requireRole(['admin']), (req: AuthedRequest,
     payment_status &&
     ['pending_verification', 'cod_pending', 'paid', 'refunded', 'rejected'].includes(payment_status)
   ) {
-    db.prepare('UPDATE orders SET payment_status = ? WHERE id = ?').run(payment_status, id);
     if (payment_status === 'paid') {
+      const effectiveRef = String(payment_reference ?? order.payment_reference ?? '').trim();
+      const effectiveNote = String(verification_note || payment_evidence || order.payment_evidence || 'Verified by Admin').trim().slice(0, 400);
       db.prepare(
-        `UPDATE payments SET status = 'verified', verified_by = ?, verified_at = datetime('now') WHERE order_id = ?`
-      ).run(req.user!.id, id);
+        `UPDATE orders
+         SET payment_status = 'paid',
+             payment_reference = CASE WHEN ? != '' THEN ? ELSE payment_reference END,
+             payment_evidence = CASE WHEN ? != '' THEN ? ELSE payment_evidence END
+         WHERE id = ?`
+      ).run(effectiveRef, effectiveRef, effectiveNote, effectiveNote, id);
+      db.prepare(
+        `UPDATE payments
+         SET status = 'verified',
+             reference = CASE WHEN ? != '' THEN ? ELSE reference END,
+             verification_note = ?,
+             verified_by = ?,
+             verified_at = datetime('now')
+         WHERE order_id = ?`
+      ).run(effectiveRef, effectiveRef, effectiveNote, req.user!.id, id);
       activateEscrowHoldsForOrder(id);
       const latestOrder = db.prepare('SELECT order_status FROM orders WHERE id = ?').get(id) as { order_status: string };
       if (latestOrder?.order_status === 'delivered') {
         releaseEscrowForOrder(id);
+        const childOrders = db.prepare('SELECT id FROM seller_orders WHERE master_order_id = ?').all(id) as Array<{ id: number }>;
+        for (const so of childOrders) {
+          reconcileCommission(so.id);
+        }
       }
       reconcileOrderReferralCommissions(id);
-      logAudit(req.user!, 'payment_verified', 'order', id, `Verified payment & activated delivery settlement hold for ${order.order_number}`);
+      logAudit(req.user!, 'payment_verified', 'order', id, `Verified payment (${effectiveNote}) for ${order.order_number}`);
+    } else {
+      db.prepare('UPDATE orders SET payment_status = ? WHERE id = ?').run(payment_status, id);
     }
   }
 
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown>;
   const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(id);
-  res.json({ order: { ...updated, items } });
+  const sellerOrders = db.prepare('SELECT * FROM seller_orders WHERE master_order_id = ?').all(id);
+  res.json({ order: { ...updated, items, seller_orders: sellerOrders } });
 });
 
 // Admin Reject Unverified Manual Payment (Restores stock, voids commissions, cancels order)
@@ -4210,11 +4444,22 @@ app.post('/api/admin/orders/:id/reject-payment', requireRole(['admin']), (req: A
         .all(id) as Array<{ product_id: number; quantity: number; is_digital: number }>;
       for (const it of items) {
         if (!it.is_digital) {
+          const prevProd = db.prepare('SELECT stock FROM products WHERE id = ?').get(it.product_id) as { stock: number } | undefined;
           db.prepare('UPDATE products SET stock = stock + ?, sales_count = MAX(0, sales_count - ?) WHERE id = ?').run(
             it.quantity,
             it.quantity,
             it.product_id
           );
+          recordInventoryChange({
+            productId: it.product_id,
+            delta: it.quantity,
+            previousStock: Number(prevProd?.stock ?? 0),
+            newStock: Number(prevProd?.stock ?? 0) + it.quantity,
+            reason: 'payment_rejected_restock',
+            referenceId: order.order_number,
+            actorUserId: req.user!.id,
+          });
+          syncProductToMotorListing(it.product_id);
         }
       }
     }
@@ -4301,11 +4546,22 @@ app.post('/api/admin/orders/:id/refund', requireRole(['admin']), (req: AuthedReq
       .all(id) as Array<{ product_id: number; quantity: number; is_digital: number }>;
     for (const it of items) {
       if (!it.is_digital) {
+        const prevProd = db.prepare('SELECT stock FROM products WHERE id = ?').get(it.product_id) as { stock: number } | undefined;
         db.prepare('UPDATE products SET stock = stock + ?, sales_count = MAX(0, sales_count - ?) WHERE id = ?').run(
           it.quantity,
           it.quantity,
           it.product_id
         );
+        recordInventoryChange({
+          productId: it.product_id,
+          delta: it.quantity,
+          previousStock: Number(prevProd?.stock ?? 0),
+          newStock: Number(prevProd?.stock ?? 0) + it.quantity,
+          reason: 'order_refunded_restock',
+          referenceId: order.order_number,
+          actorUserId: req.user!.id,
+        });
+        syncProductToMotorListing(it.product_id);
       }
     }
 
@@ -4555,6 +4811,170 @@ app.post('/api/rfqs', leadsInqLimiter, attachUser, (req: AuthedRequest, res) => 
 
   const rfq = db.prepare('SELECT * FROM wholesale_rfqs WHERE id = ?').get(result.lastInsertRowid);
   res.status(201).json({ rfq });
+});
+
+// ===========================================================================
+// MOTOR SPARE PART REQUESTS & PRICING RULES GOVERNANCE
+// ===========================================================================
+app.post('/api/missing-part-requests', leadsInqLimiter, attachUser, (req: AuthedRequest, res) => {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const buyerName = String(b.buyer_name || req.user?.name || '').trim().slice(0, 80);
+  const buyerPhone = String(b.buyer_phone || '').trim().slice(0, 32);
+  const buyerEmail = String(b.buyer_email || req.user?.email || '').trim().slice(0, 120);
+  const bikeBrand = String(b.bike_brand || '').trim().slice(0, 60);
+  const bikeModel = String(b.bike_model || '').trim().slice(0, 80);
+  const bikeYear = b.bike_year ? Math.min(2028, Math.max(1990, Math.round(Number(b.bike_year)))) : null;
+  const partName = String(b.part_name || '').trim().slice(0, 120);
+  const oemPartNumber = String(b.oem_part_number || '').trim().slice(0, 80);
+  const city = String(b.city || 'Addis Ababa').trim().slice(0, 60);
+  const maxBudgetEtb = b.max_budget_etb && Number(b.max_budget_etb) > 0 ? Number(b.max_budget_etb) : null;
+  const notes = String(b.notes || '').trim().slice(0, 600);
+
+  if (!buyerName || buyerPhone.length < 7 || !bikeBrand || !partName) {
+    res.status(400).json({ error: 'Name, phone number, motorcycle brand, and missing part name are required.' });
+    return;
+  }
+
+  const requestUid = `MPR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+  // Immediate check against approved in-stock catalog
+  const matchedProd = db
+    .prepare(
+      `SELECT id, title, price_etb, seller_name
+       FROM products
+       WHERE category_slug = 'automotive-motorcycle' AND approval_status = 'approved' AND stock > 0
+         AND (
+           (? != '' AND LOWER(attributes_json) LIKE LOWER(?))
+           OR (LOWER(title) LIKE LOWER(?) AND LOWER(title || ' ' || model || ' ' || attributes_json) LIKE LOWER(?))
+         )
+       ORDER BY price_etb ASC LIMIT 1`
+    )
+    .get(oemPartNumber, `%${oemPartNumber}%`, `%${partName.split(/\s+/)[0]}%`, `%${bikeModel || bikeBrand}%`) as
+    | { id: number; title: string; price_etb: number; seller_name: string }
+    | undefined;
+
+  const status = matchedProd ? 'matched' : 'open';
+  const ins = db
+    .prepare(
+      `INSERT INTO missing_part_requests (
+        request_uid, buyer_user_id, buyer_name, buyer_phone, buyer_email,
+        bike_brand, bike_model, bike_year, part_name, oem_part_number,
+        city, max_budget_etb, notes, matched_product_id, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      requestUid,
+      req.user?.id ?? null,
+      buyerName,
+      buyerPhone,
+      buyerEmail,
+      bikeBrand,
+      bikeModel || 'Standard',
+      bikeYear,
+      partName,
+      oemPartNumber,
+      city,
+      maxBudgetEtb,
+      notes,
+      matchedProd?.id ?? null,
+      status
+    );
+
+  const adminRow = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get() as { id: number } | undefined;
+  if (adminRow) {
+    notifyUser(
+      adminRow.id,
+      `Missing Part Request [${requestUid}]`,
+      `${buyerName} (${city}) needs "${partName}" for ${bikeBrand} ${bikeModel || ''}${matchedProd ? ` — Matched #${matchedProd.id}` : ''}.`,
+      'system'
+    );
+  }
+
+  const created = db.prepare('SELECT * FROM missing_part_requests WHERE id = ?').get(ins.lastInsertRowid);
+  res.status(201).json({ request: created, immediateMatch: matchedProd || null });
+});
+
+app.get('/api/missing-part-requests', requireAuth, (req: AuthedRequest, res) => {
+  const rows =
+    req.user!.role === 'admin' || req.user!.role === 'seller'
+      ? db
+          .prepare(
+            `SELECT r.*, p.title as matched_title, p.price_etb as matched_price_etb
+             FROM missing_part_requests r
+             LEFT JOIN products p ON p.id = r.matched_product_id
+             ORDER BY r.id DESC LIMIT 100`
+          )
+          .all()
+      : db
+          .prepare(
+            `SELECT r.*, p.title as matched_title, p.price_etb as matched_price_etb
+             FROM missing_part_requests r
+             LEFT JOIN products p ON p.id = r.matched_product_id
+             WHERE r.buyer_user_id = ?
+             ORDER BY r.id DESC LIMIT 50`
+          )
+          .all(req.user!.id);
+  res.json({ requests: rows });
+});
+
+app.patch('/api/admin/missing-part-requests/:id', requireRole(['admin']), (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  const { status, matched_product_id } = req.body as { status?: string; matched_product_id?: number | null };
+  if (status && !['open', 'matched', 'sourced', 'closed'].includes(status)) {
+    res.status(400).json({ error: 'Invalid request status.' });
+    return;
+  }
+  db.prepare(
+    `UPDATE missing_part_requests
+     SET status = COALESCE(?, status),
+         matched_product_id = COALESCE(?, matched_product_id),
+         updated_at = datetime('now')
+     WHERE id = ?`
+  ).run(status ?? null, matched_product_id ?? null, id);
+  const updated = db.prepare('SELECT * FROM missing_part_requests WHERE id = ?').get(id);
+  res.json({ request: updated });
+});
+
+app.get('/api/admin/pricing-rules', requireRole(['admin']), (_req, res) => {
+  const keys = [
+    'motor_min_margin_pct',
+    'motor_max_markup_pct',
+    'motor_anomaly_discount_pct',
+    'motor_default_commission_rate',
+    'motor_require_admin_approval',
+  ];
+  const rows = db
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN (${keys.map(() => '?').join(',')})`)
+    .all(...keys) as Array<{ key: string; value: string }>;
+  const map: Record<string, string> = {};
+  for (const r of rows) map[r.key] = r.value;
+  res.json({ rules: map });
+});
+
+app.patch('/api/admin/pricing-rules', requireRole(['admin']), (req: AuthedRequest, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const allowedKeys = [
+    'motor_min_margin_pct',
+    'motor_max_markup_pct',
+    'motor_anomaly_discount_pct',
+    'motor_default_commission_rate',
+    'motor_require_admin_approval',
+  ];
+  const upsert = db.prepare(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`);
+  for (const key of allowedKeys) {
+    if (body[key] !== undefined && body[key] !== null) {
+      const val = String(body[key]).trim().slice(0, 20);
+      upsert.run(key, val);
+    }
+  }
+  if (body.motor_default_commission_rate !== undefined) {
+    const rateNum = Number(body.motor_default_commission_rate);
+    if (Number.isFinite(rateNum) && rateNum > 0 && rateNum <= 0.35) {
+      db.prepare(`UPDATE categories SET commission_rate = ? WHERE slug = 'automotive-motorcycle'`).run(rateNum);
+    }
+  }
+  logAudit(req.user!, 'pricing_rules_updated', 'settings', 'motor_pricing', JSON.stringify(body));
+  res.json({ ok: true });
 });
 
 // ==========================================
@@ -5140,6 +5560,38 @@ app.get('/api/admin/overview', requireRole(['admin']), (_req, res) => {
     )
     .all();
 
+  const missingPartRequests = db
+    .prepare(
+      `SELECT r.*, p.title as matched_title
+       FROM missing_part_requests r
+       LEFT JOIN products p ON p.id = r.matched_product_id
+       ORDER BY r.id DESC LIMIT 60`
+    )
+    .all();
+
+  const pricingRuleRows = db
+    .prepare(
+      `SELECT key, value FROM platform_settings WHERE key IN (
+        'motor_min_margin_pct', 'motor_max_markup_pct', 'motor_anomaly_discount_pct',
+        'motor_default_commission_rate', 'motor_require_admin_approval'
+      )`
+    )
+    .all() as Array<{ key: string; value: string }>;
+  const pricingRules: Record<string, string> = {};
+  for (const r of pricingRuleRows) pricingRules[r.key] = r.value;
+
+  const dailySummary = db
+    .prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM orders WHERE created_at >= date('now')) as orders_today,
+        (SELECT COALESCE(SUM(total_etb), 0) FROM orders WHERE payment_status = 'paid' AND created_at >= date('now')) as verified_sales_today_etb,
+        (SELECT COALESCE(SUM(total_etb), 0) FROM orders WHERE payment_status = 'paid') as verified_total_gmv_etb,
+        (SELECT COALESCE(SUM(amount_etb), 0) FROM revenue_ledger WHERE created_at >= date('now')) as verified_revenue_today_etb,
+        (SELECT COUNT(*) FROM user_events WHERE created_at >= date('now')) as events_today,
+        (SELECT COUNT(*) FROM missing_part_requests WHERE status = 'open') as open_missing_parts`
+    )
+    .get() as Record<string, number>;
+
   res.json({
     users: users.map(serializeUser),
     sellerApplications,
@@ -5158,6 +5610,9 @@ app.get('/api/admin/overview', requireRole(['admin']), (_req, res) => {
     promotions,
     transactionalMessages,
     subscriptionRequests,
+    missingPartRequests,
+    pricingRules,
+    dailyActivity: dailySummary,
   });
 });
 
@@ -5874,7 +6329,12 @@ app.get('/api/2100/telemetry', (_req: Request, res: Response) => {
     const hawassaCount = (db.prepare("SELECT COUNT(*) as c FROM products WHERE (city LIKE '%Hawassa%' OR city LIKE '%ሀዋሳ%') AND approval_status = 'approved'").get() as { c: number }).c;
 
     const recentProducts = db.prepare(
-      "SELECT id, title, title_am, price_etb, wholesale_price_etb, moq, city, origin_type, rating, images_json, verified_seller, created_at FROM products WHERE approval_status = 'approved' ORDER BY id DESC LIMIT 8"
+      `SELECT p.id, p.title, p.title_am, p.price_etb, p.wholesale_price_etb, p.moq, p.city, p.origin_type,
+              COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.product_id = p.id), 4.8) AS rating,
+              p.image_url, json_array(p.image_url) AS images_json, p.seller_verified AS verified_seller, p.created_at
+       FROM products p
+       WHERE p.approval_status = 'approved'
+       ORDER BY p.id DESC LIMIT 8`
     ).all();
 
     res.json({
@@ -6043,21 +6503,28 @@ app.post('/api/2100/semantic-search', aiLimiter, async (req: Request, res: Respo
     .split(/\s+/)
     .filter((w) => w.length > 2);
 
-  let sql = "SELECT id, title, title_am, price_etb, wholesale_price_etb, moq, city, origin_type, rating, images_json, verified_seller, category_id, tags_json, sku FROM products WHERE approval_status = 'approved'";
+  let sql = `SELECT p.id, p.title, p.title_am, p.price_etb, p.wholesale_price_etb, p.moq, p.city, p.origin_type,
+                    COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.product_id = p.id), 4.8) AS rating,
+                    p.image_url, json_array(p.image_url) AS images_json, p.seller_verified AS verified_seller,
+                    p.category_slug AS category_id, COALESCE(p.attributes_json, '{}') AS tags_json, p.sku
+             FROM products p
+             WHERE p.approval_status = 'approved'`;
   const params: unknown[] = [];
 
   if (detectedMaxPrice) {
-    sql += ' AND price_etb <= ?';
+    sql += ' AND p.price_etb <= ?';
     params.push(detectedMaxPrice);
   }
 
   if (detectedCity) {
-    sql += ' AND city LIKE ?';
+    sql += ' AND p.city LIKE ?';
     params.push(`%${detectedCity}%`);
   }
 
   if (keywords.length > 0) {
-    const kwConditions = keywords.map(() => '(title LIKE ? OR title_am LIKE ? OR description LIKE ? OR tags_json LIKE ?)').join(' OR ');
+    const kwConditions = keywords
+      .map(() => "(p.title LIKE ? OR p.title_am LIKE ? OR p.description LIKE ? OR COALESCE(p.attributes_json, p.department, p.category_slug, '') LIKE ?)")
+      .join(' OR ');
     sql += ` AND (${kwConditions})`;
     for (const kw of keywords) {
       const p = `%${kw}%`;
@@ -6065,13 +6532,21 @@ app.post('/api/2100/semantic-search', aiLimiter, async (req: Request, res: Respo
     }
   }
 
-  sql += ' ORDER BY verified_seller DESC, rating DESC, id DESC LIMIT 12';
+  sql += ' ORDER BY p.seller_verified DESC, rating DESC, p.id DESC LIMIT 12';
 
   try {
     let results = db.prepare(sql).all(...params) as any[];
 
     if (results.length === 0 && (detectedMaxPrice || detectedCity)) {
-      results = db.prepare("SELECT id, title, title_am, price_etb, wholesale_price_etb, moq, city, origin_type, rating, images_json, verified_seller, category_id, tags_json, sku FROM products WHERE approval_status = 'approved' ORDER BY verified_seller DESC, rating DESC LIMIT 6").all() as any[];
+      results = db.prepare(
+        `SELECT p.id, p.title, p.title_am, p.price_etb, p.wholesale_price_etb, p.moq, p.city, p.origin_type,
+                COALESCE((SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.product_id = p.id), 4.8) AS rating,
+                p.image_url, json_array(p.image_url) AS images_json, p.seller_verified AS verified_seller,
+                p.category_slug AS category_id, COALESCE(p.attributes_json, '{}') AS tags_json, p.sku
+         FROM products p
+         WHERE p.approval_status = 'approved'
+         ORDER BY p.seller_verified DESC, rating DESC LIMIT 6`
+      ).all() as any[];
     }
 
     res.json({
@@ -10761,6 +11236,76 @@ registerMotorExchangeRoutes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// FINDIT INFINITY MOTORCYCLES & SPARE PARTS SUPERMARKET + CHATGPT INVENTORY MANAGER
+registerSupermarketAndInventoryAgentRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT AI OPPORTUNITY ENGINE BRIDGE (/api/faioe/status & /api/faioe/bridge/:engine/*)
+registerFaioeRoutes(app);
+
+// HEALTH CHECK ENDPOINT (Admin Diagnostics & Domain Control)
+app.get('/api/health', (_req, res) => {
+  try {
+    const prodCount = db.prepare("SELECT COUNT(*) as c FROM products WHERE approval_status = 'approved'").get() as { c: number };
+    res.json({
+      ok: true,
+      status: 'healthy',
+      service: 'findit-ethio',
+      db: true,
+      approvedProducts: Number(prodCount?.c || 0),
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      status: 'degraded',
+      error: err instanceof Error ? err.message : 'Database health check failed.',
+    });
+  }
+});
+
+// MARKETING PORTAL CAMPAIGNS (Social Ads & Bilingual Captions)
+app.get('/api/marketing/campaigns', requireAuth, (req: AuthedRequest, res: Response) => {
+  const userId = req.user!.id;
+  const rows =
+    req.user!.role === 'admin'
+      ? db.prepare('SELECT * FROM marketing_campaigns ORDER BY id DESC LIMIT 100').all()
+      : db.prepare('SELECT * FROM marketing_campaigns WHERE user_id = ? ORDER BY id DESC LIMIT 100').all(userId);
+  const campaigns = rows as Array<{ clicks?: number; conversions?: number }>;
+  const totalClicks = campaigns.reduce((sum, c) => sum + Number(c.clicks || 0), 0);
+  const totalConversions = campaigns.reduce((sum, c) => sum + Number(c.conversions || 0), 0);
+  res.json({ campaigns, totalClicks, totalConversions });
+});
+
+app.post('/api/marketing/campaigns', requireAuth, (req: AuthedRequest, res: Response) => {
+  const { title, platform, caption_en, caption_am, product_id } = req.body as {
+    title?: string;
+    platform?: string;
+    caption_en?: string;
+    caption_am?: string;
+    product_id?: number | null;
+  };
+  const cleanTitle = String(title || '').trim().slice(0, 180);
+  const cleanPlatform = String(platform || 'Telegram').trim().slice(0, 60);
+  const cleanEn = String(caption_en || '').trim().slice(0, 2000);
+  const cleanAm = String(caption_am || '').trim().slice(0, 2000);
+  if (!cleanTitle || (!cleanEn && !cleanAm)) {
+    res.status(400).json({ error: 'Campaign title and promotional caption are required.' });
+    return;
+  }
+  const prodId = product_id && Number.isFinite(Number(product_id)) ? Number(product_id) : null;
+  const info = db
+    .prepare(
+      `INSERT INTO marketing_campaigns (user_id, title, platform, caption_en, caption_am, product_id)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(req.user!.id, cleanTitle, cleanPlatform, cleanEn, cleanAm, prodId);
+  const campaign = db.prepare('SELECT * FROM marketing_campaigns WHERE id = ?').get(info.lastInsertRowid);
+  res.status(201).json({ ok: true, campaign });
+});
+
 // Catalog sync routes registered above /api/products/:id to prevent wildcard shadowing.
 
 // ===========================================================================
@@ -10771,11 +11316,25 @@ const PUBLIC_ROUTE_SEO: Record<
   { title: string; description: string; schemaType: string; image: string }
 > = {
   'motor-exchange': {
-    title: 'FINDIT Motor Exchange 2070 · Motorcycles, EVs, Bajaj & Gear | Ethio Find It',
+    title: 'FINDIT Motor Exchange · Motorcycles & OEM Spare Parts Ethiopia | Ethio Find It',
     description:
-      'Shop sport, street, commuter, touring, adventure, off-road, electric motorcycles, scooters, three-wheelers, spare parts, helmets, and certified repair services across Ethiopia.',
-    schemaType: 'WebApplication',
+      'Shop verified motorcycles, Bajaj Boxer, TVS Apache, electric bikes, and genuine Ethiopian motorcycle spare parts with upfront ETB pricing and pickup or courier delivery.',
+    schemaType: 'CollectionPage',
     image: '/src/assets/images/motor_hero_2070_1797686033016.jpg',
+  },
+  'motorcycles-spare-parts': {
+    title: 'MOTORCYCLES & SPARE PARTS Supermarket · 30 Categories & 18+ Brands | Ethio Find It',
+    description:
+      'Search 1,200+ OEM & aftermarket motorcycle spare parts across 30 categories and 18+ manufacturers including Bajaj, TVS, Honda, Yamaha, Suzuki, KTM, BMW, and EV fleets in Ethiopia.',
+    schemaType: 'CollectionPage',
+    image: '/src/assets/images/spare_parts_supermarket_1797757705002.jpg',
+  },
+  'inventory-manager': {
+    title: 'CHATGPT — FINDIT INVENTORY MANAGER · Autonomous Motorcycle Catalog Command | Ethio Find It',
+    description:
+      'Autonomous inventory growth, supplier verification, deduplication, and safety-critical parts approval engine powering FINDIT ETHIO Motorcycles & Spare Parts.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/chatgpt_inventory_emblem_1797757706458.jpg',
   },
   'global-brokers': {
     title: 'GLOBAL AI BROKERS · FINDIT Three-Broker Network 2070 | Ethio Find It',
@@ -11074,6 +11633,62 @@ app.get('/sitemap.xml', (_req: Request, res: Response) => {
       xml += '    <changefreq>daily</changefreq>\n';
       xml += '    <priority>0.75</priority>\n';
       xml += '  </url>\n';
+    }
+
+    // Crawl-ready Motor Exchange Category & Verified Product / Spare-Parts Pages
+    try {
+      const mxCats = motorExchangeDb.prepare('SELECT slug FROM mx_categories ORDER BY sort_order ASC').all() as Array<{ slug: string }>;
+      for (const mc of mxCats) {
+        xml += '  <url>\n';
+        xml += `    <loc>${escapeXml(`${baseUrl}/motor-exchange/category/${encodeURIComponent(mc.slug)}`)}</loc>\n`;
+        xml += `    <lastmod>${currentDate}</lastmod>\n`;
+        xml += '    <changefreq>daily</changefreq>\n';
+        xml += '    <priority>0.85</priority>\n';
+        xml += '  </url>\n';
+      }
+      const mxItems = motorExchangeDb
+        .prepare(
+          `SELECT slug, updated_at, last_updated_at FROM mx_listings
+           WHERE status = 'active' AND publication_status = 'published' AND (stock > 0 OR category_slug = 'services')
+           ORDER BY id DESC LIMIT 500`
+        )
+        .all() as Array<{ slug: string; updated_at: string; last_updated_at: string }>;
+      for (const ml of mxItems) {
+        xml += '  <url>\n';
+        xml += `    <loc>${escapeXml(`${baseUrl}/motor-exchange/${encodeURIComponent(ml.slug)}`)}</loc>\n`;
+        xml += `    <lastmod>${(ml.last_updated_at || ml.updated_at || currentDate).slice(0, 10)}</lastmod>\n`;
+        xml += '    <changefreq>daily</changefreq>\n';
+        xml += '    <priority>0.88</priority>\n';
+        xml += '  </url>\n';
+      }
+
+      const partCats = motorExchangeDb.prepare('SELECT slug FROM mx_part_categories ORDER BY sort_order ASC').all() as Array<{ slug: string }>;
+      for (const pc of partCats) {
+        xml += '  <url>\n';
+        xml += `    <loc>${escapeXml(`${baseUrl}/motorcycles-spare-parts/category/${encodeURIComponent(pc.slug)}`)}</loc>\n`;
+        xml += `    <lastmod>${currentDate}</lastmod>\n`;
+        xml += '    <changefreq>daily</changefreq>\n';
+        xml += '    <priority>0.86</priority>\n';
+        xml += '  </url>\n';
+      }
+
+      const topCatalog = motorExchangeDb
+        .prepare(
+          `SELECT slug, updated_at FROM mx_catalog_products
+           WHERE approval_status = 'approved' AND record_status = 'active'
+           ORDER BY id ASC LIMIT 250`
+        )
+        .all() as Array<{ slug: string; updated_at: string }>;
+      for (const tc of topCatalog) {
+        xml += '  <url>\n';
+        xml += `    <loc>${escapeXml(`${baseUrl}/motorcycles-spare-parts/${encodeURIComponent(tc.slug)}`)}</loc>\n`;
+        xml += `    <lastmod>${(tc.updated_at || currentDate).slice(0, 10)}</lastmod>\n`;
+        xml += '    <changefreq>weekly</changefreq>\n';
+        xml += '    <priority>0.82</priority>\n';
+        xml += '  </url>\n';
+      }
+    } catch {
+      // ignore if motorExchangeDb not yet ready
     }
 
     xml += '</urlset>';
@@ -11399,13 +12014,135 @@ function injectListingSeoHtml(html: string, req: Request): string {
     }
   }
 
+  // 0D. Motor Exchange Category & Product Pages (/motor-exchange/category/:slug & /motor-exchange/:slug)
+  const mxCatMatch = req.path.match(/^\/motor-exchange\/category\/([^/?#]+)$/i);
+  if (mxCatMatch) {
+    const mxCatSlug = decodeURIComponent(mxCatMatch[1]).trim().toLowerCase();
+    const mxCat = motorExchangeDb
+      .prepare('SELECT slug, name_en, name_am, description FROM mx_categories WHERE slug = ?')
+      .get(mxCatSlug) as { slug: string; name_en: string; name_am: string; description: string } | undefined;
+    if (mxCat) {
+      const seoTitle = `${mxCat.name_en} (${mxCat.name_am}) in Ethiopia | FINDIT Motor Exchange`;
+      const seoDesc = `Browse verified ${mxCat.name_en} listings across Addis Ababa, Hawassa, and Arba Minch with upfront ETB pricing. ${mxCat.description}`.slice(0, 160);
+      const canonicalUrl = `${baseUrl}/motor-exchange/category/${encodeURIComponent(mxCat.slug)}`;
+      const catSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: seoTitle,
+        description: seoDesc,
+        url: canonicalUrl,
+      };
+      return outHtml
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoTitle)}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(seoDesc)}" />`)
+        .replace(
+          '</head>',
+          `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n  <script type="application/ld+json">${serializeJsonLdSafe(catSchema)}</script>\n</head>`
+        );
+    }
+  }
+
+  const mxItemMatch = req.path.match(/^\/motor-exchange\/([^/?#]+)$/i);
+  if (mxItemMatch) {
+    const mxSlug = decodeURIComponent(mxItemMatch[1]).trim();
+    const mxItem = motorExchangeDb
+      .prepare(
+        `SELECT * FROM mx_listings WHERE slug = ? AND publication_status IN ('published', 'external_opportunity') LIMIT 1`
+      )
+      .get(mxSlug) as Record<string, unknown> | undefined;
+    if (mxItem) {
+      const priceEtb = Number(mxItem.price_etb || 0);
+      const stockNum = Number(mxItem.stock ?? 1);
+      const inStock = String(mxItem.status) === 'active' && (stockNum > 0 || String(mxItem.category_slug) === 'services');
+      const seoTitle = `${String(mxItem.title)}${mxItem.title_am ? ` | ${String(mxItem.title_am)}` : ''} — ${Math.round(priceEtb).toLocaleString('en-US')} ETB | FINDIT Motor Exchange`;
+      const seoDesc = `${String(mxItem.title)} (${String(mxItem.city || 'Addis Ababa')}). ${String(mxItem.description || '')}`.slice(0, 160);
+      const canonicalUrl = `${baseUrl}/motor-exchange/${encodeURIComponent(String(mxItem.slug))}`;
+      const productSchema = {
+        '@context': 'https://schema.org/',
+        '@type': 'Product',
+        name: String(mxItem.title),
+        description: String(mxItem.description || mxItem.title),
+        sku: String(mxItem.oem_part_number || `MX-${mxItem.id}`),
+        brand: { '@type': 'Brand', name: String(mxItem.brand || 'FINDIT Motor Exchange') },
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'ETB',
+          price: priceEtb > 0 ? priceEtb : 0,
+          availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          itemCondition: String(mxItem.condition) === 'used' ? 'https://schema.org/UsedCondition' : 'https://schema.org/NewCondition',
+          seller: { '@type': 'Organization', name: String(mxItem.seller_name || 'FINDIT ETHIO') },
+        },
+      };
+      return outHtml
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoTitle)}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(seoDesc)}" />`)
+        .replace(
+          '</head>',
+          `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n  <script type="application/ld+json">${serializeJsonLdSafe(productSchema)}</script>\n</head>`
+        );
+    }
+  }
+
+  // 0E. Motorcycles & Spare Parts Supermarket Category & Catalog Pages
+  const smpCatMatch = req.path.match(/^\/motorcycles-spare-parts\/category\/([^/?#]+)$/i);
+  if (smpCatMatch) {
+    const catSlug = decodeURIComponent(smpCatMatch[1]).trim().toLowerCase();
+    const smpCat = motorExchangeDb
+      .prepare('SELECT slug, name_en, name_am, description FROM mx_part_categories WHERE slug = ? LIMIT 1')
+      .get(catSlug) as { slug: string; name_en: string; name_am: string; description: string } | undefined;
+    if (smpCat) {
+      const seoTitle = `${smpCat.name_en} (${smpCat.name_am}) | Motorcycles & Spare Parts Ethiopia`;
+      const seoDesc = `Shop OEM & aftermarket ${smpCat.name_en} for Bajaj, TVS, Honda, Yamaha, Suzuki & KTM across Ethiopia. ${smpCat.description}`.slice(0, 160);
+      const canonicalUrl = `${baseUrl}/motorcycles-spare-parts/category/${encodeURIComponent(smpCat.slug)}`;
+      return outHtml
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoTitle)}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(seoDesc)}" />`)
+        .replace('</head>', `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n</head>`);
+    }
+  }
+
+  const smpItemMatch = req.path.match(/^\/motorcycles-spare-parts\/([^/?#]+)$/i);
+  if (smpItemMatch) {
+    const smpSlug = decodeURIComponent(smpItemMatch[1]).trim();
+    const smpItem = motorExchangeDb
+      .prepare(`SELECT * FROM mx_catalog_products WHERE (slug = ? OR catalog_uid = ?) AND approval_status = 'approved' LIMIT 1`)
+      .get(smpSlug, smpSlug) as Record<string, unknown> | undefined;
+    if (smpItem) {
+      const seoTitle = `${String(smpItem.title)} | OEM ${String(smpItem.oem_part_number)} | FINDIT ETHIO`;
+      const seoDesc = `${String(smpItem.title)} — ${String(smpItem.description || '')}`.slice(0, 160);
+      const canonicalUrl = `${baseUrl}/motorcycles-spare-parts/${encodeURIComponent(String(smpItem.slug))}`;
+      const partSchema = {
+        '@context': 'https://schema.org/',
+        '@type': 'Product',
+        name: String(smpItem.title),
+        sku: String(smpItem.oem_part_number || smpItem.catalog_uid),
+        brand: { '@type': 'Brand', name: String(smpItem.make_name || 'OEM') },
+        description: String(smpItem.description || smpItem.title),
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'ETB',
+          price: Number(smpItem.reference_price_etb || 0),
+        },
+      };
+      return outHtml
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoTitle)}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(seoDesc)}" />`)
+        .replace(
+          '</head>',
+          `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n  <script type="application/ld+json">${serializeJsonLdSafe(partSchema)}</script>\n</head>`
+        );
+    }
+  }
+
   // 1. Product Page SEO (/product/:slug or ?item=...)
   if (itemKey) {
     const numericId = Number(itemKey);
     const isNumeric = Number.isInteger(numericId) && numericId > 0 && String(numericId) === itemKey;
     const prod = db
       .prepare(
-        `SELECT p.id, p.slug, p.sku, p.title, p.title_am, p.brand, p.price_etb, p.city, p.image_url, p.description, p.category_slug, p.seller_name, c.name_en as category_name
+        `SELECT p.id, p.slug, p.sku, p.title, p.title_am, p.brand, p.price_etb, p.stock, p.is_digital, p.city, p.image_url, p.description, p.category_slug, p.seller_name, c.name_en as category_name
          FROM products p
          LEFT JOIN categories c ON c.slug = p.category_slug
          WHERE p.approval_status = 'approved'
@@ -11421,6 +12158,8 @@ function injectListingSeoHtml(html: string, req: Request): string {
           title_am: string;
           brand: string;
           price_etb: number;
+          stock: number;
+          is_digital: number;
           city: string;
           image_url: string;
           description: string;
@@ -11445,6 +12184,7 @@ function injectListingSeoHtml(html: string, req: Request): string {
         : `${baseUrl}/src/assets/images/flagship_hero_addis_luxury_1797349661779.jpg`;
       const canonicalSlug = (prod.slug || prod.sku || String(prod.id)).trim();
       const canonicalUrl = `${baseUrl}/product/${encodeURIComponent(canonicalSlug)}`;
+      const isProdInStock = Boolean(prod.is_digital) || Number(prod.stock || 0) > 0;
 
       const productSchema = {
         '@context': 'https://schema.org/',
@@ -11462,7 +12202,7 @@ function injectListingSeoHtml(html: string, req: Request): string {
           url: canonicalUrl,
           priceCurrency: 'ETB',
           price: prod.price_etb > 0 ? prod.price_etb : 0,
-          availability: 'https://schema.org/InStock',
+          availability: isProdInStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
           itemCondition: 'https://schema.org/NewCondition',
           seller: {
             '@type': 'Organization',
@@ -11747,6 +12487,13 @@ async function startServer() {
         '/my-first-payment',
         '/deal-connector',
         '/global-brokers',
+        '/motor-exchange',
+        '/motor-exchange/category/:slug',
+        '/motor-exchange/:slug',
+        '/motorcycles-spare-parts',
+        '/motorcycles-spare-parts/category/:slug',
+        '/motorcycles-spare-parts/:slug',
+        '/inventory-manager',
         '/opportunity/:slug',
       ],
       async (req, res, next) => {
@@ -11758,6 +12505,9 @@ async function startServer() {
       } catch (err) {
         next(err);
       }
+    });
+    app.use('/api/*', (_req, res) => {
+      res.status(404).json({ error: 'API route not found.' });
     });
     app.use(vite.middlewares);
   }
@@ -11868,6 +12618,7 @@ async function startServer() {
   startContinuousWorkforceScheduler();
   startProductAcquisitionLoop();
   startAutonomousOperationsLoop();
+  startChatGptInventoryScheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

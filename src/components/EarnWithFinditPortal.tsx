@@ -258,6 +258,8 @@ export function EarnWithFinditPortal({
       if (res.ok && data.summary) {
         setPromoterData(data);
       }
+    } catch {
+      // keep existing state on transient network error
     } finally {
       setLoadingPromoter(false);
     }
@@ -332,6 +334,8 @@ export function EarnWithFinditPortal({
       if (outreachRes.ok && Array.isArray(outreachData.drafts)) {
         setOutreachQueue(outreachData.drafts);
       }
+    } catch {
+      // keep existing admin state on transient network error
     } finally {
       setLoadingAdmin(false);
     }

@@ -3,6 +3,7 @@ import {
   Bell,
   CheckCircle2,
   Edit3,
+  History,
   ImagePlus,
   Megaphone,
   MessageSquare,
@@ -243,6 +244,41 @@ export function SellerPortal({
   const [trackingNotes, setTrackingNotes] = useState<Record<number, string>>({});
   const [billingRef, setBillingRef] = useState('');
   const [billingEvidence, setBillingEvidence] = useState('');
+  const [historyModalProduct, setHistoryModalProduct] = useState<Product | null>(null);
+  const [inventoryHistory, setInventoryHistory] = useState<
+    Array<{
+      id: number;
+      delta: number;
+      previous_stock: number;
+      new_stock: number;
+      reason: string;
+      reference_id: string;
+      actor_name: string | null;
+      created_at: string;
+    }>
+  >([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  async function handleOpenInventoryHistory(product: Product) {
+    setHistoryModalProduct(product);
+    setInventoryHistory([]);
+    setLoadingHistory(true);
+    try {
+      const res = await fetch(`/api/products/${product.id}/inventory-history`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setInventoryHistory(Array.isArray(d.history) ? d.history : []);
+      } else {
+        onNotify('Could not load inventory audit trail.');
+      }
+    } catch {
+      onNotify('Could not load inventory audit trail.');
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
 
   useEffect(() => {
     if (user?.city) setCity(user.city);
@@ -1868,6 +1904,13 @@ export function SellerPortal({
                           >
                             <Edit3 className="w-3 h-3" /> Edit
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInventoryHistory(p)}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-[#EEF2FF] text-[#1E3A8A] rounded font-medium hover:bg-[#E0E7FF]"
+                          >
+                            <History className="w-3 h-3" /> History
+                          </button>
                           {!p.is_featured && (
                             <button
                               type="button"
@@ -2737,6 +2780,80 @@ export function SellerPortal({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {historyModalProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          onClick={() => setHistoryModalProduct(null)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white border border-[#E4E6DF] rounded-2xl p-6 shadow-xl max-h-[85vh] overflow-y-auto space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[#ECEEE7] pb-3">
+              <div>
+                <h3 className="font-display text-base font-semibold text-[#121A15]">
+                  Inventory Audit History — {historyModalProduct.title}
+                </h3>
+                <p className="text-[11px] text-[#616B64]">
+                  Current Stock: <span className="font-mono font-semibold">{historyModalProduct.stock}</span> · SKU:{' '}
+                  <span className="font-mono">{historyModalProduct.sku}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModalProduct(null)}
+                className="p-1.5 rounded-lg hover:bg-[#EFF1EA] text-[#525D55]"
+                aria-label="Close history modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {loadingHistory ? (
+              <p className="text-[#616B64] py-4">Loading inventory logs...</p>
+            ) : inventoryHistory.length === 0 ? (
+              <p className="text-[#616B64] py-4">No stock changes recorded for this product yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E4E6DF] bg-[#F7F7F4] text-[#5C665F]">
+                      <th className="py-2 px-3 font-medium">When</th>
+                      <th className="py-2 px-3 font-medium">Reason</th>
+                      <th className="py-2 px-3 font-medium text-right">Delta</th>
+                      <th className="py-2 px-3 font-medium text-right">Stock</th>
+                      <th className="py-2 px-3 font-medium">Ref / Actor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECEEE7]">
+                    {inventoryHistory.map((h) => (
+                      <tr key={h.id}>
+                        <td className="py-2 px-3 font-mono text-[11px] text-[#525D55]">
+                          {String(h.created_at).slice(0, 19).replace('T', ' ')}
+                        </td>
+                        <td className="py-2 px-3 font-medium text-[#121A15]">{h.reason}</td>
+                        <td
+                          className={`py-2 px-3 text-right font-mono font-semibold ${
+                            h.delta > 0 ? 'text-[#1B5E20]' : h.delta < 0 ? 'text-[#B91C1C]' : 'text-[#525D55]'
+                          }`}
+                        >
+                          {h.delta > 0 ? `+${h.delta}` : h.delta}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">
+                          {h.previous_stock} → {h.new_stock}
+                        </td>
+                        <td className="py-2 px-3 text-[11px] text-[#616B64]">
+                          {h.reference_id || h.actor_name || 'System'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

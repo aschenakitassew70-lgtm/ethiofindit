@@ -3,11 +3,14 @@ import { COPY } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { EarnWalletIcon } from './EarnWithFinditPortal';
 import { MoneyRadarNavButton } from './MoneyRadarIcon';
+import { ChatGptInventoryAgentIcon, MotorcyclesPartsGlowingIcon } from './MotorcyclesSupermarketIcons';
 
 export type ActiveTab =
   | 'marketplace'
   | 'categories'
   | 'motor-exchange'
+  | 'motorcycles-spare-parts'
+  | 'inventory-manager'
   | 'motors'
   | 'cars'
   | 'real-estate'
@@ -233,6 +236,36 @@ export function TopBar({
                 <span>{isAm ? 'AI ፈልግ' : 'AI Finder'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => onTabChange('motorcycles-spare-parts')}
+              aria-label="Open MOTORCYCLES & SPARE PARTS Supermarket"
+              title="MOTORCYCLES & SPARE PARTS — 30 Categories, 19 Brands & OEM Compatibility Supermarket"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-extrabold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'motorcycles-spare-parts'
+                  ? 'bg-[#38BDF8] text-[#05080D] border-[#BAE6FD]'
+                  : 'bg-[#08101C] text-[#E6F1FC] border-[#38BDF8]/70 hover:border-[#7DD3FC] hover:text-[#7DD3FC]'
+              }`}
+            >
+              <MotorcyclesPartsGlowingIcon className="w-4 h-4 shrink-0" />
+              <span>MOTORCYCLES &amp; SPARE PARTS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onTabChange('inventory-manager')}
+              aria-label="Open CHATGPT — FINDIT INVENTORY MANAGER"
+              title="CHATGPT — FINDIT INVENTORY MANAGER — Autonomous Inventory Growth & Control Center"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-extrabold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'inventory-manager'
+                  ? 'bg-teal-400 text-[#041414] border-teal-200'
+                  : 'bg-[#07191A] text-teal-200 border-teal-400/60 hover:border-teal-300'
+              }`}
+            >
+              <ChatGptInventoryAgentIcon className="w-4 h-4 shrink-0" />
+              <span>INVENTORY AGENT</span>
+            </button>
 
             <button
               type="button"

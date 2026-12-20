@@ -973,10 +973,13 @@ export function initDatabase(): void {
   safeAlter("ALTER TABLE user_events ADD COLUMN brand_tag TEXT DEFAULT ''");
   safeAlter('ALTER TABLE user_events ADD COLUMN seller_id_target INTEGER DEFAULT NULL');
   safeAlter('ALTER TABLE products ADD COLUMN agreed_commission_rate REAL DEFAULT NULL');
+  safeAlter('ALTER TABLE products ADD COLUMN claims_verified INTEGER NOT NULL DEFAULT 1');
   safeAlter("ALTER TABLE orders ADD COLUMN referral_code TEXT DEFAULT ''");
   safeAlter("ALTER TABLE orders ADD COLUMN payment_evidence TEXT DEFAULT ''");
+  safeAlter("ALTER TABLE orders ADD COLUMN idempotency_key TEXT DEFAULT ''");
   safeAlter("ALTER TABLE payments ADD COLUMN payment_evidence TEXT DEFAULT ''");
   safeAlter("ALTER TABLE payments ADD COLUMN receipt_number TEXT DEFAULT ''");
+  safeAlter("ALTER TABLE payments ADD COLUMN verification_note TEXT DEFAULT ''");
   safeAlter("ALTER TABLE inquiries ADD COLUMN inquiry_uid TEXT DEFAULT ''");
   safeAlter("ALTER TABLE inquiries ADD COLUMN quality_status TEXT DEFAULT 'qualified'");
   safeAlter("ALTER TABLE seller_leads ADD COLUMN lead_uid TEXT DEFAULT ''");
@@ -992,6 +995,45 @@ export function initDatabase(): void {
   safeAlter("ALTER TABLE subscription_requests ADD COLUMN receipt_number TEXT DEFAULT ''");
 
   db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency ON orders(idempotency_key) WHERE idempotency_key != '';
+
+    CREATE TABLE IF NOT EXISTS inventory_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL,
+      mx_listing_id INTEGER DEFAULT NULL,
+      delta INTEGER NOT NULL,
+      previous_stock INTEGER NOT NULL,
+      new_stock INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      reference_id TEXT DEFAULT '',
+      actor_user_id INTEGER DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_inv_hist_prod ON inventory_history(product_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS missing_part_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_uid TEXT NOT NULL UNIQUE,
+      buyer_user_id INTEGER DEFAULT NULL,
+      buyer_name TEXT NOT NULL,
+      buyer_phone TEXT NOT NULL,
+      buyer_email TEXT DEFAULT '',
+      bike_brand TEXT NOT NULL,
+      bike_model TEXT NOT NULL,
+      bike_year INTEGER DEFAULT NULL,
+      part_name TEXT NOT NULL,
+      oem_part_number TEXT DEFAULT '',
+      city TEXT NOT NULL DEFAULT 'Addis Ababa',
+      max_budget_etb REAL DEFAULT NULL,
+      notes TEXT DEFAULT '',
+      matched_product_id INTEGER DEFAULT NULL,
+      matched_mx_listing_id INTEGER DEFAULT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_missing_part_status ON missing_part_requests(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_user_events_created_type ON user_events(created_at DESC, event_type);
     CREATE INDEX IF NOT EXISTS idx_user_events_dedupe ON user_events(dedupe_key, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_user_events_query ON user_events(event_type, query_text);
@@ -1181,6 +1223,7 @@ export function initDatabase(): void {
   seedProducts();
   seedShowcaseProducts();
   seedRequestedCatalogListings();
+  seedMotorcycleSpareParts();
   backfillProductAmharicTitles();
   db.exec("UPDATE products SET expires_at = datetime('now', '+21 days') WHERE expires_at IS NULL;");
   db.exec("UPDATE products SET price_etb = 145000000, tag = 'Verified Commercial' WHERE sku = 'FE-RE-004' AND price_etb <= 0;");
@@ -1188,6 +1231,36 @@ export function initDatabase(): void {
   seedPromoCodes();
   seedSettings();
   seedClientOutreachData();
+}
+
+export function recordInventoryChange(params: {
+  productId: number;
+  mxListingId?: number | null;
+  delta: number;
+  previousStock: number;
+  newStock: number;
+  reason: string;
+  referenceId?: string;
+  actorUserId?: number | null;
+}): void {
+  try {
+    db.prepare(
+      `INSERT INTO inventory_history (
+        product_id, mx_listing_id, delta, previous_stock, new_stock, reason, reference_id, actor_user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      params.productId,
+      params.mxListingId ?? null,
+      Math.trunc(params.delta),
+      Math.max(0, Math.trunc(params.previousStock)),
+      Math.max(0, Math.trunc(params.newStock)),
+      params.reason.slice(0, 120),
+      String(params.referenceId || '').slice(0, 80),
+      params.actorUserId ?? null
+    );
+  } catch {
+    // non-fatal inventory audit insert
+  }
 }
 
 function seedProductImages(): void {
@@ -1222,6 +1295,11 @@ function seedSettings(): void {
   insert.run('support_phone', '0716904480');
   insert.run('support_email', 'aschenaki.tassew70@gmail.com');
   insert.run('analytics_retention_days', '90');
+  insert.run('motor_min_margin_pct', '8');
+  insert.run('motor_max_markup_pct', '45');
+  insert.run('motor_anomaly_discount_pct', '35');
+  insert.run('motor_default_commission_rate', '0.08');
+  insert.run('motor_require_admin_approval', '1');
 }
 
 function seedPromoCodes(): void {
@@ -2720,6 +2798,543 @@ function seedRequestedCatalogListings(): void {
           ).run(spresso.id, img.url, img.sort, img.primary);
         }
       }
+    }
+  });
+  tx();
+}
+
+function seedMotorcycleSpareParts(): void {
+  const spareParts = [
+    {
+      slug: 'bajaj-boxer-bm150-piston-ring-kit-oem',
+      title: 'Bajaj Boxer BM150 Genuine Piston & Ring Kit (Standard Size)',
+      title_am: 'የባጃጅ ቦክሰር BM150 ኦሪጅናል ፒስተን እና ሪንግ ኪት',
+      brand: 'Bajaj OEM',
+      model: 'Boxer BM150',
+      sku: 'SP-BM150-PST-01',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 2850,
+      old_price_etb: 3200,
+      wholesale_price_etb: 2150,
+      moq: 5,
+      stock: 42,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '⚙️',
+      tag: 'OEM Fast-Mover',
+      description:
+        'Heat-treated OEM standard 56mm piston, wrist pin, circlips, and precision compression rings built for high-mileage Bajaj Boxer BM150 commuter bikes on Ethiopian roads.',
+      description_am:
+        'ለባጃጅ ቦክሰር BM150 የሚሆን ጠንካራ ኦሪጅናል 56mm ፒስተን እና ሪንግ ስብስብ በመርካቶ ዋጋ።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'PF521007 / DU101060' },
+        { label: 'Part Category', value: 'Engine & Transmission' },
+        { label: 'Compatible Bikes', value: 'Bajaj Boxer BM150, Boxer X150, Discover 150' },
+        { label: 'Wholesale Rate (5+)', value: '2,150 ETB / kit' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'PF521007',
+        part_category: 'Engine & Transmission',
+        compatible_models: ['Bajaj Boxer BM150', 'Bajaj Boxer X150', 'Bajaj Discover 150'],
+      }),
+      delivery_options: 'Merkato Hub Pickup, Addis Same-Day Courier & Regional Bus Cargo',
+      seller_name: 'Gojam Berenda Genuine Spares PLC',
+      seller_phone: '+251 911 284 710',
+    },
+    {
+      slug: 'bajaj-boxer-bm150-chain-sprocket-kit-428h',
+      title: 'Bajaj Boxer BM150 Heavy-Duty Chain & Sprocket Kit (428H / 14T-42T)',
+      title_am: 'የባጃጅ ቦክሰር BM150 ጠንካራ ቼን እና ስፕሮኬት ስብስብ',
+      brand: 'Rolon / Bajaj OEM',
+      model: 'Boxer BM150',
+      sku: 'SP-BM150-CHN-02',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 2450,
+      old_price_etb: 2800,
+      wholesale_price_etb: 1850,
+      moq: 5,
+      stock: 56,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '⛓️',
+      tag: 'Top Seller',
+      description:
+        'Reinforced 428H drive chain with 14T front and 42T hardened rear sprocket kit engineered to resist stretch across gravel hills and city delivery routes.',
+      description_am:
+        'ለአስቸጋሪ መንገድ እና ለከተማ ትራፊክ የሚቋቋም የባጃጅ ቦክሰር BM150 428H ቼን እና ጥርስ ኪት።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'PF141023 / 36PF0012' },
+        { label: 'Part Category', value: 'Routine Maintenance' },
+        { label: 'Compatible Bikes', value: 'Bajaj Boxer BM150, Boxer CT125, Boxer BM125' },
+        { label: 'Chain Spec', value: '428H Heavy Duty · 14T/42T' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: '36PF0012',
+        part_category: 'Routine Maintenance',
+        compatible_models: ['Bajaj Boxer BM150', 'Bajaj Boxer CT125', 'Bajaj Boxer BM125'],
+      }),
+      delivery_options: 'Merkato Hub Pickup, Addis Courier & Hawthorne/Hawassa Cargo',
+      seller_name: 'Gojam Berenda Genuine Spares PLC',
+      seller_phone: '+251 911 284 710',
+    },
+    {
+      slug: 'tvs-apache-rtr-160-200-front-brake-pad-set',
+      title: 'TVS Apache RTR 160 / 180 / 200 Ceramic Front Disc Brake Pad Set',
+      title_am: 'የTVS አፓቼ RTR 160/180/200 የፊት ዲስክ ብሬክ ፓድ',
+      brand: 'TVS Genuine',
+      model: 'Apache RTR 160 / 180 / 200',
+      sku: 'SP-TVS-BRK-03',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 980,
+      old_price_etb: 1200,
+      wholesale_price_etb: 680,
+      moq: 10,
+      stock: 80,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_sport_superbike_1797686032660.jpg',
+      emoji: '🛑',
+      tag: 'OEM Certified',
+      description:
+        'Low-dust semi-metallic ceramic brake pads delivering fade-free stopping power in wet Addis weather for TVS Apache RTR 160 4V, 180, and 200 4V motorcycles.',
+      description_am:
+        'በዝናብ እና በከባድ ብሬክ ጊዜ የማይንሸራተት የTVS አፓቼ RTR የፊት ዲስክ ብሬክ ፓድ።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'N9111270 / K6320180' },
+        { label: 'Part Category', value: 'Routine Maintenance' },
+        { label: 'Compatible Bikes', value: 'TVS Apache RTR 160, RTR 180, RTR 200 4V' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'N9111270',
+        part_category: 'Routine Maintenance',
+        compatible_models: ['TVS Apache RTR 160', 'TVS Apache RTR 180', 'TVS Apache RTR 200', 'TVS Apache RTR 160 4V'],
+      }),
+      delivery_options: 'Bole Showroom Pickup & Addis Express Courier',
+      seller_name: 'Abyssinia TVS Parts Center',
+      seller_phone: '+251 912 409 321',
+    },
+    {
+      slug: 'tvs-hlx-125-150-complete-clutch-plate-kit',
+      title: 'TVS HLX 125 / 150 Original Clutch Plate & Pressure Set (4-Piece)',
+      title_am: 'የTVS HLX 125/150 ኦሪጅናል ክላች ፕሌት ስብስብ',
+      brand: 'TVS Genuine',
+      model: 'HLX 125 / 150',
+      sku: 'SP-HLX-CLT-04',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 1450,
+      old_price_etb: 1750,
+      wholesale_price_etb: 1050,
+      moq: 5,
+      stock: 48,
+      condition: 'Brand New',
+      city: 'Hawassa',
+      city_origin: 'Hawassa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '🔧',
+      tag: 'Mechanic Choice',
+      description:
+        'Precision friction cork clutch plates tested for commercial courier and rural passenger duty on TVS HLX 125 and HLX 150 motorcycles.',
+      description_am:
+        'ለTVS HLX 125 እና 150 የተዘጋጀ ጠንካራ እና ለረጅም ጊዜ የሚያገለግል ክላች ፕሌት ኪት።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'N3070430 / R1070010' },
+        { label: 'Part Category', value: 'Engine & Transmission' },
+        { label: 'Compatible Bikes', value: 'TVS HLX 125, TVS HLX 150, TVS Star LX' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'N3070430',
+        part_category: 'Engine & Transmission',
+        compatible_models: ['TVS HLX 125', 'TVS HLX 150', 'TVS Star LX'],
+      }),
+      delivery_options: 'Hawassa Hub Pickup & National Bus Parcel Dispatch',
+      seller_name: 'Sidama Motor Spare Depot',
+      seller_phone: '+251 916 551 092',
+    },
+    {
+      slug: 'bajaj-pulsar-ns200-genuine-cdi-ignition-unit',
+      title: 'Bajaj Pulsar NS200 / RS200 Triple-Spark CDI & Ignition Coil Kit',
+      title_am: 'የባጃጅ ፕልሳር NS200 CDI እና ኢግኒሽን ኮይል',
+      brand: 'Bajaj OEM',
+      model: 'Pulsar NS200',
+      sku: 'SP-NS200-CDI-05',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 3950,
+      old_price_etb: 4500,
+      wholesale_price_etb: 3100,
+      moq: 3,
+      stock: 22,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_sport_superbike_1797686032660.jpg',
+      emoji: '⚡',
+      tag: 'Electrical OEM',
+      description:
+        'Digital micro-controller ignition unit restoring crisp throttle response, cold-start reliability, and clean triple-spark timing for Pulsar NS200 motorcycles.',
+      description_am:
+        'ለባጃጅ ፕልሳር NS200 ፈጣን ማስነሳት እና ትክክለኛ እሳት የሚሰጥ ኦሪጅናል CDI።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'JL351202 / JL351200' },
+        { label: 'Part Category', value: 'Electrical & Lighting' },
+        { label: 'Compatible Bikes', value: 'Bajaj Pulsar NS200, Pulsar AS200, Pulsar RS200' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'JL351202',
+        part_category: 'Electrical & Lighting',
+        compatible_models: ['Bajaj Pulsar NS200', 'Bajaj Pulsar RS200', 'Bajaj Pulsar 200'],
+      }),
+      delivery_options: 'Addis Ababa Showroom Pickup & Same-Day Courier',
+      seller_name: 'Kality PowerSpares Imports',
+      seller_phone: '+251 911 774 205',
+    },
+    {
+      slug: 'lifan-150-200-heavy-duty-carburetor-pz27',
+      title: 'Lifan CG150 / 200cc Precision Carburetor Assembly (PZ27)',
+      title_am: 'የሊፋን 150/200cc PZ27 ካርቡሬተር ስብስብ',
+      brand: 'Lifan OEM',
+      model: 'LF150 / LF200',
+      sku: 'SP-LFN-CRB-06',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 2250,
+      old_price_etb: 2600,
+      wholesale_price_etb: 1680,
+      moq: 5,
+      stock: 34,
+      condition: 'Brand New',
+      city: 'Adama',
+      city_origin: 'Adama',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '🔩',
+      tag: 'Fuel Saver',
+      description:
+        'Factory-calibrated PZ27 hand-choke carburetor tuned for high-altitude Ethiopian fuel efficiency and smooth idling on Lifan 150/200 and CG-series bikes.',
+      description_am:
+        'ነዳጅ የሚቆጥብ እና ለኢትዮጵያ ከፍታ የተስተካከለ የሊፋን PZ27 ካርቡሬተር።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'LF-PZ27-16100' },
+        { label: 'Part Category', value: 'Engine & Transmission' },
+        { label: 'Compatible Bikes', value: 'Lifan 150, Lifan 200, CG150 Cargo Trike' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'LF-PZ27-16100',
+        part_category: 'Engine & Transmission',
+        compatible_models: ['Lifan 150', 'Lifan 200', 'CG150'],
+      }),
+      delivery_options: 'Adama Pickup & Addis Corridor Express Dispatch',
+      seller_name: 'Adama Rider Supply Hub',
+      seller_phone: '+251 922 613 840',
+    },
+    {
+      slug: 'ngk-iridium-cr8e-motorcycle-spark-plug-box',
+      title: 'NGK / Bajaj Twin-Pack Spark Plug (CR8E / Bosch UR4DC)',
+      title_am: 'NGK CR8E የሞተርሳይክል ስፓርክ ፕላግ (ጥንድ)',
+      brand: 'NGK Japan / OEM',
+      model: 'Pulsar / Apache / Boxer',
+      sku: 'SP-NGK-CR8E-07',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 540,
+      old_price_etb: 650,
+      wholesale_price_etb: 390,
+      moq: 10,
+      stock: 150,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '🔥',
+      tag: 'Daily Service',
+      description:
+        'Genuine resistor-type CR8E spark plug pair reducing misfires and cold-morning crank delays for Bajaj Pulsar, TVS Apache, and Boxer 150 fleets.',
+      description_am:
+        'ለባጃጅ ፕልሳር፣ አፓቼ እና ቦክሰር የሚሆን ኦሪጅናል የNGK ስፓርክ ፕላግ ጥንድ።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'NGK-CR8E / DD111018' },
+        { label: 'Part Category', value: 'Routine Maintenance' },
+        { label: 'Compatible Bikes', value: 'Bajaj Pulsar NS160, NS200, TVS Apache RTR 160/200' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'NGK-CR8E',
+        part_category: 'Routine Maintenance',
+        compatible_models: ['Bajaj Pulsar NS160', 'Bajaj Pulsar NS200', 'TVS Apache RTR 160', 'TVS Apache RTR 200'],
+      }),
+      delivery_options: 'Merkato Counter Pickup & Same-Day Addis Delivery',
+      seller_name: 'Gojam Berenda Genuine Spares PLC',
+      seller_phone: '+251 911 284 710',
+    },
+    {
+      slug: 'ceat-mrf-90-90-17-tubeless-motorcycle-tire',
+      title: '90/90-17 & 100/90-17 Heavy-Tread Motorcycle Tyre + Heavy Tube Bundle',
+      title_am: '90/90-17 እና 100/90-17 የሞተርሳይክል ጎማ ከቱቦ ጋር',
+      brand: 'MRF / CEAT Grip',
+      model: 'Boxer / HLX / Apache',
+      sku: 'SP-TYR-17-08',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 4650,
+      old_price_etb: 5200,
+      wholesale_price_etb: 3850,
+      moq: 4,
+      stock: 30,
+      condition: 'Brand New',
+      city: 'Arba Minch',
+      city_origin: 'Arba Minch',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_adventure_offroad_1797686034756.jpg',
+      emoji: '🛞',
+      tag: 'Puncture Resistant',
+      description:
+        'Deep dual-sport block tread 6-ply nylon motorcycle tyre engineered for wet asphalt, cobble streets, and rural highland feeder roads with butyl inner tube.',
+      description_am:
+        'ለኮብልስቶን እና ለገጠር መንገድ የሚቋቋም ባለ 6-ፕላይ የሞተር ጎማ ከቱቦ ጋር።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'ZAP-909017-6PR' },
+        { label: 'Part Category', value: 'Tires & Tubes' },
+        { label: 'Compatible Bikes', value: 'Bajaj Boxer BM150, TVS HLX 150, Pulsar 150/180' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'ZAP-909017-6PR',
+        part_category: 'Tires & Tubes',
+        compatible_models: ['Bajaj Boxer BM150', 'TVS HLX 150', 'Bajaj Pulsar'],
+      }),
+      delivery_options: 'Arba Minch Pickup & Addis/Hawassa Bus Cargo',
+      seller_name: 'Lake Chamo MotoCare Center',
+      seller_phone: '+251 916 204 510',
+    },
+    {
+      slug: 'bajaj-boxer-bm150-complete-cable-kit',
+      title: 'Bajaj Boxer BM150 Complete Cable Trio (Clutch, Throttle & Front Brake)',
+      title_am: 'የባጃጅ ቦክሰር BM150 የክላች፣ የነዳጅ እና የፍሬን ገመድ ስብስብ',
+      brand: 'Bajaj OEM',
+      model: 'Boxer BM150',
+      sku: 'SP-BM150-CBL-09',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 790,
+      old_price_etb: 950,
+      wholesale_price_etb: 540,
+      moq: 10,
+      stock: 95,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '🔌',
+      tag: 'Workshop Pack',
+      description:
+        'Pre-lubricated Teflon-lined stainless steel control cables (clutch, throttle, and drum brake) with rubber dust boots for smooth lever action.',
+      description_am:
+        'በቀላሉ የማይበጠስ የባጃጅ ቦክሰር BM150 የክላች፣ አክስሌተር እና ብሬክ ኬብል ስብስብ።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'PF161004 / DU191015' },
+        { label: 'Part Category', value: 'Body, Suspension & Cables' },
+        { label: 'Compatible Bikes', value: 'Bajaj Boxer BM150, Bajaj Boxer CT100' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'PF161004',
+        part_category: 'Body, Suspension & Cables',
+        compatible_models: ['Bajaj Boxer BM150', 'Bajaj Boxer CT100'],
+      }),
+      delivery_options: 'Merkato Counter Pickup & National Express Courier',
+      seller_name: 'Gojam Berenda Genuine Spares PLC',
+      seller_phone: '+251 911 284 710',
+    },
+    {
+      slug: 'bajaj-re-tvs-king-12v-5ah-maintenance-free-battery',
+      title: 'Exide / Amaron 12V 5Ah VRLA Motorcycle & Starter Battery',
+      title_am: '12V 5Ah የማይፈስ የሞተርሳይክል ባትሪ',
+      brand: 'Exide Moto',
+      model: 'Universal 12V 5Ah',
+      sku: 'SP-BAT-12V5-10',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 2950,
+      old_price_etb: 3400,
+      wholesale_price_etb: 2350,
+      moq: 4,
+      stock: 38,
+      condition: 'Brand New',
+      city: 'Bahir Dar',
+      city_origin: 'Bahir Dar',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_electric_urban_1797686033759.jpg',
+      emoji: '🔋',
+      tag: 'Factory Sealed',
+      description:
+        'Spill-proof AGM 12V 5Ah dry-charge battery with high cold-cranking amps tailored for electric-start Bajaj Boxer, TVS HLX, and Lifan commuter motorcycles.',
+      description_am:
+        'ፈሳሽ የማይጨመርበት እና ለኤሌክትሪክ ማስነሻ ፈጣን ኃይል የሚሰጥ 12V 5Ah ባትሪ።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'ETZ5-12V5AH' },
+        { label: 'Part Category', value: 'Electrical & Lighting' },
+        { label: 'Compatible Bikes', value: 'Bajaj Boxer BM150, TVS HLX 150, TVS Apache RTR 160, Lifan 150' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'ETZ5-12V5AH',
+        part_category: 'Electrical & Lighting',
+        compatible_models: ['Bajaj Boxer BM150', 'TVS HLX 150', 'TVS Apache RTR 160', 'Lifan 150'],
+      }),
+      delivery_options: 'Bahir Dar Showroom Pickup & Regional Courier',
+      seller_name: 'Tana Rider Electricals',
+      seller_phone: '+251 918 332 104',
+    },
+    {
+      slug: 'motul-20w50-4t-synthetic-motorcycle-oil-pack',
+      title: '10W-40 / 20W-50 4T Motorcycle Engine Oil + Oil Filter Kit (Box of 2)',
+      title_am: '4T የሞተርሳይክል ዘይት ከዘይት ማጣሪያ ጋር (2 ሊትር)',
+      brand: 'Motul / Bajaj DTSi',
+      model: 'Universal 4-Stroke',
+      sku: 'SP-OIL-4T2050-11',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 1650,
+      old_price_etb: 1900,
+      wholesale_price_etb: 1290,
+      moq: 6,
+      stock: 110,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_gear_parts_1797686035897.jpg',
+      emoji: '🛢️',
+      tag: 'Verified Lubricant',
+      description:
+        'JASO MA2 wet-clutch certified 4-stroke motorcycle oil paired with pleated oil filter element to protect high-temp engines in Ethiopian city traffic.',
+      description_am:
+        'የሞተር ክላች እና ፒስተን የሚከላከል JASO MA2 4T የሞተር ዘይት ከማጣሪያ ጋር።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: '36JG0080-4T' },
+        { label: 'Part Category', value: 'Routine Maintenance' },
+        { label: 'Compatible Bikes', value: 'All Bajaj, TVS, Lifan, Yamaha & Honda 4T Motorcycles' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: '36JG0080-4T',
+        part_category: 'Routine Maintenance',
+        compatible_models: ['Bajaj Boxer BM150', 'Bajaj Pulsar NS200', 'TVS Apache RTR', 'TVS HLX 150', 'Lifan 150'],
+      }),
+      delivery_options: 'Addis Ababa Pickup & Express Same-Day Delivery',
+      seller_name: 'Kality PowerSpares Imports',
+      seller_phone: '+251 911 774 205',
+    },
+    {
+      slug: 'bajaj-boxer-bm150-dual-rear-shock-absorber-pair',
+      title: 'Bajaj Boxer BM150 Heavy-Load Rear Hydraulic Shock Absorber Pair',
+      title_am: 'የባጃጅ ቦክሰር BM150 የኋላ ሾክ አብዞርበር (ጥንድ)',
+      brand: 'Endurance / Bajaj OEM',
+      model: 'Boxer BM150',
+      sku: 'SP-BM150-SHK-12',
+      category_slug: 'automotive-motorcycle',
+      subcategory: 'spare-parts',
+      department: 'Motors & Spare Parts',
+      subdepartment: 'spare-parts',
+      price_etb: 3750,
+      old_price_etb: 4200,
+      wholesale_price_etb: 2950,
+      moq: 4,
+      stock: 28,
+      condition: 'Brand New',
+      city: 'Addis Ababa',
+      city_origin: 'Addis Ababa',
+      country: 'Ethiopia',
+      origin_type: 'global',
+      image_url: '/src/assets/images/motor_adventure_offroad_1797686034756.jpg',
+      emoji: '🔩',
+      tag: 'Heavy Duty',
+      description:
+        'Step-adjustable double-coil hydraulic rear dampers absorbing deep potholes and heavy delivery loads without bottoming out.',
+      description_am:
+        'ከባድ ጭነት እና ጎርባጣ መንገድ የሚሸከም የባጃጅ ቦክሰር BM150 የኋላ ሾክ አብዞርበር።',
+      specs_json: JSON.stringify([
+        { label: 'OEM Part Number', value: 'PF122026 / DD121015' },
+        { label: 'Part Category', value: 'Body, Suspension & Cables' },
+        { label: 'Compatible Bikes', value: 'Bajaj Boxer BM150, TVS HLX 150' },
+      ]),
+      attributes_json: JSON.stringify({
+        oem_part_number: 'PF122026',
+        part_category: 'Body, Suspension & Cables',
+        compatible_models: ['Bajaj Boxer BM150', 'TVS HLX 150'],
+      }),
+      delivery_options: 'Merkato Pickup & Regional Bus Dispatch',
+      seller_name: 'Gojam Berenda Genuine Spares PLC',
+      seller_phone: '+251 911 284 710',
+    },
+  ];
+
+  const insertIgnore = db.prepare(`
+    INSERT INTO products (
+      slug, title, title_am, brand, model, sku, category_slug, subcategory,
+      department, subdepartment, price_etb, old_price_etb, wholesale_price_etb, moq, stock,
+      condition, city, city_origin, country, origin_type, image_url, emoji, tag,
+      description, description_am, specs_json, attributes_json, delivery_options,
+      listing_type, negotiable, is_featured, is_sponsored, approval_status,
+      seller_name, seller_verified, seller_phone, source_type
+    ) VALUES (
+      @slug, @title, @title_am, @brand, @model, @sku, @category_slug, @subcategory,
+      @department, @subdepartment, @price_etb, @old_price_etb, @wholesale_price_etb, @moq, @stock,
+      @condition, @city, @city_origin, @country, @origin_type, @image_url, @emoji, @tag,
+      @description, @description_am, @specs_json, @attributes_json, @delivery_options,
+      'retail', 1, 1, 0, 'approved',
+      @seller_name, 1, @seller_phone, 'seller_direct'
+    )
+    ON CONFLICT(slug) DO NOTHING
+  `);
+
+  const tx = db.transaction(() => {
+    for (const part of spareParts) {
+      insertIgnore.run(part);
     }
   });
   tx();

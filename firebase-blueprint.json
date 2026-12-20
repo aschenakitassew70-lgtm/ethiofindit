@@ -3591,6 +3591,632 @@
         "amount_etb",
         "status"
       ]
+    },
+    "MotorcycleListing": {
+      "title": "MotorcycleListing",
+      "description": "Verified or externally attributed Ethiopian motorcycle listing on FINDIT Motor Exchange (7-day freshness enforced)",
+      "type": "object",
+      "properties": {
+        "listing_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 96
+        },
+        "category_slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "condition": {
+          "type": "string",
+          "enum": [
+            "new",
+            "used",
+            "refurbished",
+            "service"
+          ]
+        },
+        "year": {
+          "type": "number"
+        },
+        "engine_cc": {
+          "type": "number"
+        },
+        "powertrain": {
+          "type": "string",
+          "enum": [
+            "petrol",
+            "electric",
+            "hybrid",
+            "accessory",
+            "service"
+          ]
+        },
+        "asking_price_etb": {
+          "type": "number"
+        },
+        "estimated_market_price_etb": {
+          "type": "number"
+        },
+        "expected_resale_etb": {
+          "type": "number"
+        },
+        "est_net_profit_etb": {
+          "type": "number"
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "source_key": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "source_url": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "original_posted_at": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "last_updated_at": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "discovered_at": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "expires_at": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "publication_status": {
+          "type": "string",
+          "enum": [
+            "published",
+            "review_queue",
+            "external_opportunity",
+            "rejected",
+            "expired"
+          ]
+        },
+        "authorization_status": {
+          "type": "string",
+          "enum": [
+            "authorized",
+            "pending_permission",
+            "external_attributed"
+          ]
+        },
+        "verification_level": {
+          "type": "number"
+        },
+        "is_external_attributed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "listing_uid",
+        "title",
+        "brand",
+        "category_slug",
+        "condition",
+        "asking_price_etb",
+        "city",
+        "source_key",
+        "original_posted_at",
+        "publication_status",
+        "verification_level"
+      ]
+    },
+    "MotorcycleSource": {
+      "title": "MotorcycleSource",
+      "description": "Configurable source monitoring entry for Ethiopian and authorized motorcycle feeds",
+      "type": "object",
+      "properties": {
+        "source_key": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "access_method": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "api_available": {
+          "type": "boolean"
+        },
+        "requires_permission": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "blocked_bot_challenge",
+            "unreachable",
+            "manual_partner",
+            "paused"
+          ]
+        },
+        "last_http_status": {
+          "type": "number"
+        },
+        "discovered_count": {
+          "type": "number"
+        },
+        "imported_count": {
+          "type": "number"
+        },
+        "last_checked_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "source_key",
+        "name",
+        "status",
+        "last_checked_at"
+      ]
+    },
+    "MotorcycleSeller": {
+      "title": "MotorcycleSeller",
+      "description": "Verified or attributed motorcycle seller/dealership profile (PII protected)",
+      "type": "object",
+      "properties": {
+        "seller_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "seller_type": {
+          "type": "string",
+          "enum": [
+            "dealer",
+            "individual",
+            "verified_workshop",
+            "importer"
+          ]
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "source_key": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "verification_level": {
+          "type": "number"
+        },
+        "permission_status": {
+          "type": "string",
+          "enum": [
+            "authorized",
+            "pending_permission",
+            "external_attributed"
+          ]
+        },
+        "total_listings": {
+          "type": "number"
+        },
+        "updated_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "seller_uid",
+        "name",
+        "seller_type",
+        "verification_level",
+        "permission_status",
+        "updated_at"
+      ]
+    },
+    "MotorcycleVerification": {
+      "title": "MotorcycleVerification",
+      "description": "5-level motorcycle & seller verification audit record",
+      "type": "object",
+      "properties": {
+        "ver_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "listing_uid": {
+          "type": "string",
+          "maxLength": 96
+        },
+        "verification_level": {
+          "type": "number"
+        },
+        "level1_source_verified": {
+          "type": "boolean"
+        },
+        "level2_identity_checked": {
+          "type": "boolean"
+        },
+        "level3_availability_confirmed": {
+          "type": "boolean"
+        },
+        "level4_docs_inspected": {
+          "type": "boolean"
+        },
+        "level5_physical_inspected": {
+          "type": "boolean"
+        },
+        "risk_score": {
+          "type": "number"
+        },
+        "checked_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "ver_uid",
+        "listing_uid",
+        "verification_level",
+        "checked_at"
+      ]
+    },
+    "MotorcyclePriceHistory": {
+      "title": "MotorcyclePriceHistory",
+      "description": "Motorcycle asking price history & price drop tracker",
+      "type": "object",
+      "properties": {
+        "history_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "listing_uid": {
+          "type": "string",
+          "maxLength": 96
+        },
+        "asking_price_etb": {
+          "type": "number"
+        },
+        "previous_price_etb": {
+          "type": "number"
+        },
+        "recorded_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "history_uid",
+        "listing_uid",
+        "asking_price_etb",
+        "recorded_at"
+      ]
+    },
+    "MotorcycleImportJob": {
+      "title": "MotorcycleImportJob",
+      "description": "Scheduled or manual Motor Exchange discovery, deduplication, and revalidation job log",
+      "type": "object",
+      "properties": {
+        "job_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "job_type": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "completed",
+            "partial",
+            "failed"
+          ]
+        },
+        "discovered_count": {
+          "type": "number"
+        },
+        "imported_count": {
+          "type": "number"
+        },
+        "rejected_count": {
+          "type": "number"
+        },
+        "missing_gap": {
+          "type": "number"
+        },
+        "finished_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "job_uid",
+        "job_type",
+        "status",
+        "finished_at"
+      ]
+    },
+    "MotorcycleDeduplication": {
+      "title": "MotorcycleDeduplication",
+      "description": "Idempotent deduplication index by normalized model/seller/URL fingerprint",
+      "type": "object",
+      "properties": {
+        "dedup_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "canonical_listing_uid": {
+          "type": "string",
+          "maxLength": 96
+        },
+        "source_url": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "detected_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "dedup_uid",
+        "canonical_listing_uid",
+        "detected_at"
+      ]
+    },
+    "MotorcycleAuditLog": {
+      "title": "MotorcycleAuditLog",
+      "description": "Audit trail of source checks, freshness rejections, permission requests, and admin decisions",
+      "type": "object",
+      "properties": {
+        "log_uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "log_uid",
+        "action",
+        "summary",
+        "created_at"
+      ]
+    },
+    "EarnReferralLink": {
+      "title": "EarnReferralLink",
+      "description": "Tracked promoter or seller referral link generated on Earn With Findit",
+      "type": "object",
+      "properties": {
+        "link_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "promoter_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "promoter_name": { "type": "string", "maxLength": 140 },
+        "product_id": { "type": "number" },
+        "product_title": { "type": "string", "maxLength": 180 },
+        "agreed_reward_etb": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["link_id", "code", "promoter_uid", "product_id", "agreed_reward_etb", "status"]
+    },
+    "SellerCommissionAgreement": {
+      "title": "SellerCommissionAgreement",
+      "description": "Seller-funded referral reward agreement (80% promoter / 20% FINDIT split)",
+      "type": "object",
+      "properties": {
+        "agreement_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "seller_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seller_name": { "type": "string", "maxLength": 140 },
+        "product_id": { "type": ["number", "null"] },
+        "product_title": { "type": "string", "maxLength": 180 },
+        "agreed_reward_etb": { "type": "number" },
+        "commission_rate": { "type": "number" },
+        "promoter_share_pct": { "type": "number" },
+        "findit_share_pct": { "type": "number" },
+        "funding_pool_etb": { "type": "number" },
+        "funding_reference": { "type": "string", "maxLength": 100 },
+        "terms_version": { "type": "string", "maxLength": 64 },
+        "terms_accepted": { "type": "boolean" },
+        "admin_verified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "paused", "admin_verified"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["agreement_id", "seller_uid", "agreed_reward_etb", "terms_accepted", "admin_verified", "status"]
+    },
+    "AdvertisingPackage": {
+      "title": "AdvertisingPackage",
+      "description": "Editable promotional advertising package pricing tier (public read when active, admin write)",
+      "type": "object",
+      "properties": {
+        "package_id": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "price_etb": { "type": "number" },
+        "price_usd": { "type": "number" },
+        "duration_days": { "type": "number" },
+        "inventory_slots": { "type": "number" },
+        "placement_scope": { "type": "string", "maxLength": 240 },
+        "active": { "type": "boolean" },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["package_id", "slug", "name", "price_etb", "price_usd", "duration_days", "inventory_slots", "active"]
+    },
+    "AdvertisingApplication": {
+      "title": "AdvertisingApplication",
+      "description": "Business sponsorship/advertising inquiry application (zero PII in main document)",
+      "type": "object",
+      "properties": {
+        "application_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "applicant_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "company_name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "contact_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "package_slug": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "country": { "type": "string", "maxLength": 80 },
+        "campaign_goal": { "type": "string", "maxLength": 1000 },
+        "budget_note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["submitted", "approved", "rejected", "paused"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["application_id", "applicant_uid", "company_name", "contact_name", "package_slug", "status"]
+    },
+    "AdvertisingApplicationContact": {
+      "title": "AdvertisingApplicationContact",
+      "description": "Restricted applicant email/phone PII subcollection (owner + admin only)",
+      "type": "object",
+      "properties": {
+        "applicant_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contact_email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["applicant_uid", "contact_email"]
+    },
+    "RevenueDailyTask": {
+      "title": "RevenueDailyTask",
+      "description": "Admin-only prioritized daily monetization and outreach action item",
+      "type": "object",
+      "properties": {
+        "task_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "task_date": { "type": "string", "maxLength": 32 },
+        "task_type": { "type": "string", "enum": ["promote_product", "seller_outreach", "verify_listing", "advertising_followup"] },
+        "target_type": { "type": "string", "enum": ["product", "seller", "sponsor_inquiry"] },
+        "target_id": { "type": "number" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "reason": { "type": "string", "maxLength": 600 },
+        "priority": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "skipped"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["task_id", "task_date", "task_type", "target_type", "target_id", "title", "priority", "status"]
+    },
+    "RevenueOutreachDraft": {
+      "title": "RevenueOutreachDraft",
+      "description": "Admin-only human-approved seller/advertiser/promoter outreach queue draft",
+      "type": "object",
+      "properties": {
+        "draft_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "target_type": { "type": "string", "enum": ["seller", "business_advertiser", "promoter"] },
+        "target_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "channel": { "type": "string", "enum": ["whatsapp", "email", "telegram"] },
+        "subject": { "type": "string", "maxLength": 200 },
+        "message_body": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["pending_admin_approval", "approved_ready", "sent_logged", "rejected"] },
+        "approved_by_uid": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["draft_id", "target_type", "target_name", "channel", "subject", "message_body", "status"]
+    },
+    "EarnBuyerRequest": {
+      "title": "EarnBuyerRequest",
+      "description": "Consented buyer request for quote in Earn With Findit (PII stored separately)",
+      "type": "object",
+      "properties": {
+        "request_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "buyer_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyer_name": { "type": "string", "maxLength": 120 },
+        "pilot_category": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "specifications": { "type": "string", "maxLength": 2000 },
+        "quantity": { "type": "number" },
+        "budget_amount": { "type": "number" },
+        "budget_currency": { "type": "string", "enum": ["ETB", "USD", "EUR"] },
+        "delivery_city": { "type": "string", "maxLength": 120 },
+        "consent_to_share_contact": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["open", "quoted", "accepted", "closed"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["request_id", "buyer_uid", "title", "quantity", "budget_currency", "consent_to_share_contact", "status"]
+    },
+    "EarnBuyerRequestContact": {
+      "title": "EarnBuyerRequestContact",
+      "description": "Restricted buyer phone/email PII subcollection for consented buyer requests",
+      "type": "object",
+      "properties": {
+        "buyer_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyer_phone": { "type": "string", "maxLength": 64 },
+        "buyer_email": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["buyer_uid"]
+    },
+    "EarnRequestQuote": {
+      "title": "EarnRequestQuote",
+      "description": "Seller quotation submitted against an Earn With Findit buyer request",
+      "type": "object",
+      "properties": {
+        "quote_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "request_id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "seller_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seller_name": { "type": "string", "maxLength": 140 },
+        "buyer_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unit_price": { "type": "number" },
+        "total_price": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ETB", "USD", "EUR"] },
+        "terms_accepted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["submitted", "accepted", "rejected"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["quote_id", "request_id", "seller_uid", "unit_price", "total_price", "currency", "terms_accepted", "status"]
     }
   },
   "firestore": {
@@ -3881,6 +4507,78 @@
     "/revenue_transactions/{txUid}": {
       "schema": "RevenueTransactionRecord",
       "description": "Confirmed cash revenue transactions (admin-only)"
+    },
+    "/motorcycle_listings/{listingUid}": {
+      "schema": "MotorcycleListing",
+      "description": "Motor Exchange verified & attributed motorcycle listings"
+    },
+    "/motorcycle_sources/{sourceKey}": {
+      "schema": "MotorcycleSource",
+      "description": "Motor Exchange discovery source monitoring registry (admin-only)"
+    },
+    "/motorcycle_sellers/{sellerUid}": {
+      "schema": "MotorcycleSeller",
+      "description": "Motor Exchange seller & dealer registry (admin-only)"
+    },
+    "/motorcycle_verifications/{verUid}": {
+      "schema": "MotorcycleVerification",
+      "description": "Motor Exchange 5-level verification pipeline records (admin-only)"
+    },
+    "/motorcycle_price_history/{historyUid}": {
+      "schema": "MotorcyclePriceHistory",
+      "description": "Motor Exchange asking price snapshots & drops (admin-only)"
+    },
+    "/motorcycle_import_jobs/{jobUid}": {
+      "schema": "MotorcycleImportJob",
+      "description": "Motor Exchange automated & manual import job telemetry (admin-only)"
+    },
+    "/motorcycle_deduplication/{dedupUid}": {
+      "schema": "MotorcycleDeduplication",
+      "description": "Motor Exchange duplicate detection index (admin-only)"
+    },
+    "/motorcycle_audit_logs/{logUid}": {
+      "schema": "MotorcycleAuditLog",
+      "description": "Motor Exchange immutable audit log (admin-only)"
+    },
+    "/earn_referral_links/{linkId}": {
+      "schema": "EarnReferralLink",
+      "description": "Earn With Findit tracked promoter and seller referral links"
+    },
+    "/seller_commission_agreements/{agreementId}": {
+      "schema": "SellerCommissionAgreement",
+      "description": "Earn With Findit seller commission funding agreements"
+    },
+    "/advertising_packages/{packageSlug}": {
+      "schema": "AdvertisingPackage",
+      "description": "Editable promotional advertising package pricing tiers"
+    },
+    "/advertising_applications/{applicationId}": {
+      "schema": "AdvertisingApplication",
+      "description": "Business sponsorship and advertising applications (zero PII)"
+    },
+    "/advertising_applications/{applicationId}/private/contact": {
+      "schema": "AdvertisingApplicationContact",
+      "description": "Restricted applicant email/phone contact PII"
+    },
+    "/revenue_daily_tasks/{taskId}": {
+      "schema": "RevenueDailyTask",
+      "description": "Admin-only daily monetization action list"
+    },
+    "/revenue_outreach_queue/{draftId}": {
+      "schema": "RevenueOutreachDraft",
+      "description": "Admin-only human-approved seller and advertiser outreach drafts"
+    },
+    "/buyer_requests/{requestId}": {
+      "schema": "EarnBuyerRequest",
+      "description": "Earn With Findit buyer sourcing requests (zero PII)"
+    },
+    "/buyer_requests/{requestId}/private/contact": {
+      "schema": "EarnBuyerRequestContact",
+      "description": "Restricted buyer phone/email contact PII"
+    },
+    "/request_quotes/{quoteId}": {
+      "schema": "EarnRequestQuote",
+      "description": "Seller quotes submitted for Earn With Findit buyer requests"
     }
   }
 }

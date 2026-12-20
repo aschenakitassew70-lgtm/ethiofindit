@@ -73,10 +73,10 @@ async function probeEngine(cfg: EngineConfig, timeoutMs = 1600) {
   }
 }
 
-export function createFaioeApp(customBaseUrls?: Partial<Record<'fgcx' | 'fgee' | 'fgdan', string>>): FaioeAppInstance {
-  const app = express();
-  app.use(express.json({ limit: '1mb' }));
-
+export function registerFaioeRoutes(
+  app: Express,
+  customBaseUrls?: Partial<Record<'fgcx' | 'fgee' | 'fgdan', string>>
+): void {
   const configs = getEngineConfigs();
   if (customBaseUrls?.fgcx) configs.fgcx.baseUrl = customBaseUrls.fgcx.replace(/\/+$/, '');
   if (customBaseUrls?.fgee) configs.fgee.baseUrl = customBaseUrls.fgee.replace(/\/+$/, '');
@@ -211,6 +211,12 @@ export function createFaioeApp(customBaseUrls?: Partial<Record<'fgcx' | 'fgee' |
     lastError = null;
     res.json({ ok: true });
   });
+}
+
+export function createFaioeApp(customBaseUrls?: Partial<Record<'fgcx' | 'fgee' | 'fgdan', string>>): FaioeAppInstance {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  registerFaioeRoutes(app, customBaseUrls);
 
   const distDir = path.resolve(process.cwd(), 'findit-ai-opportunity-engine/dist');
   if (fs.existsSync(distDir)) {

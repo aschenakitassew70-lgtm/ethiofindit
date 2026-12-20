@@ -39,6 +39,7 @@ import type { ActiveTab } from './TopBar';
 import { EarnWalletIcon } from './EarnWithFinditPortal';
 import { GoldWalletRadarSvg } from './MoneyRadarIcon';
 import { MoneyBridge2070Orb } from './MoneyBridge2070Icon';
+import { ChatGptInventoryAgentIcon, MotorcyclesPartsGlowingIcon } from './MotorcyclesSupermarketIcons';
 
 interface SideBrowseDrawerProps {
   open: boolean;
@@ -547,6 +548,46 @@ export function SideBrowseDrawer({
                       <span>{isAm ? 'ታዋቂ እና የAI ገበያዎች' : 'Trending & Hubs'}</span>
                       <TrendingUp className="w-4 h-4 text-[#9E7823] dark:text-[#E2BC5B]" />
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('motorcycles-spare-parts'))}
+                      className={`w-full px-5 min-h-[52px] flex items-center justify-between text-sm bg-[#070D17] hover:bg-[#0E1828] text-[#E6F1FC] transition-colors text-left border-b border-[#2F8EFF]/25 ${
+                        activeTab === 'motorcycles-spare-parts' ? 'ring-1 ring-[#38BDF8] font-bold' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <MotorcyclesPartsGlowingIcon className="w-6 h-6 shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-extrabold text-white">MOTORCYCLES &amp; SPARE PARTS</span>
+                          <span className="block text-[10px] text-[#7FB8FF] truncate">
+                            {isAm ? '30 ምድቦች · 19 አምራቾች' : '30 Categories · 19 Brands · Online Supermarket'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#2F8EFF] text-[#05080D] font-bold shrink-0">
+                        SUPERMARKET
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('inventory-manager'))}
+                      className={`w-full px-5 min-h-[50px] flex items-center justify-between text-sm bg-[#07191A] hover:bg-[#0C2728] text-teal-100 transition-colors text-left border-b border-teal-400/20 ${
+                        activeTab === 'inventory-manager' ? 'ring-1 ring-teal-400 font-bold' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <ChatGptInventoryAgentIcon className="w-6 h-6 shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-extrabold text-teal-200">CHATGPT INVENTORY AGENT</span>
+                          <span className="block text-[10px] text-teal-300/80 truncate">
+                            {isAm ? 'ራስ-ሰር ክምችት እና የአቅራቢ ቁጥጥር' : 'Autonomous Inventory Growth & Control Center'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-teal-400 text-[#041414] font-bold shrink-0">
+                        24/7 AI
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => act(() => onTabChange('motor-exchange'))}

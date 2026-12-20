@@ -23,6 +23,8 @@ import { formatMoney } from '../lib/i18n';
 import type { Category, CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { ClosingCommandBoard } from './ClosingCommandBoard';
 import { FinditMoneyIntelligence } from './FinditMoneyIntelligence';
+import { ChatGptInventoryDashboard } from './ChatGptInventoryDashboard';
+import { ChatGptInventoryAgentIcon } from './MotorcyclesSupermarketIcons';
 
 interface AiCommandCenterProps {
   user: MarketplaceUser | null;
@@ -38,6 +40,7 @@ interface AiCommandCenterProps {
 }
 
 type CommandSectionTab =
+  | 'chatgpt-inventory'
   | 'money-intelligence'
   | 'closing-board'
   | 'workforce'
@@ -1139,6 +1142,7 @@ export function AiCommandCenter({
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[#E3DDD0] dark:border-[#1E362B]">
             {(
               [
+                { id: 'chatgpt-inventory', label: '🏍️ CHATGPT — FINDIT INVENTORY MANAGER (30 Categories · 1K+ Specs)' },
                 { id: 'money-intelligence', label: '💎 Money Intelligence (50 Opps · 100 Products · Overnight Report)' },
                 { id: 'closing-board', label: '🔥 6:30 AM Closing Board (20 Deals · 25 Proposals)' },
                 { id: 'workforce', label: '12 AI Workforce & Network' },
@@ -1160,10 +1164,27 @@ export function AiCommandCenter({
                     : 'border-transparent text-[#5A635D] dark:text-[#98A69D] hover:text-[#121A15] dark:hover:text-[#FAF8F3]'
                 }`}
               >
+                {t.id === 'chatgpt-inventory' && (
+                  <ChatGptInventoryAgentIcon className="w-4 h-4 inline mr-1.5 align-text-bottom" />
+                )}
                 {t.label}
               </button>
             ))}
           </div>
+
+          {section === 'chatgpt-inventory' && (
+            <div className="rounded-3xl bg-[#05080D] p-4 sm:p-6 border border-teal-400/25">
+              <ChatGptInventoryDashboard
+                language={language}
+                currency={currency}
+                user={user}
+                authToken={authToken}
+                onOpenAuth={onOpenAuth}
+                onOpenSupermarket={onBackToMarketplace}
+                onNotify={onNotify}
+              />
+            </div>
+          )}
 
           {/* SECTION -1: FINDIT MONEY INTELLIGENCE (BLACK & GOLD OVERNIGHT HUNT + OPERATION FIRST DOLLAR) */}
           {section === 'money-intelligence' && (

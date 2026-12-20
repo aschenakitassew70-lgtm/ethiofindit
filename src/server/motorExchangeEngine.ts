@@ -1,7 +1,17 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { openSafeDatabase } from './safeSqlite.ts';
+import { db as marketplaceDb, recordInventoryChange } from './db.ts';
+import {
+  computeListingIntelligence,
+  ensureMotorDiscoverySchema,
+  registerMotorDiscoveryRoutes,
+  recomputeAllPriceIntelligence,
+  scanAnomalyFlags,
+  startMotorExchangeScheduler,
+} from './motorDiscoveryEngine.ts';
 
 interface AuthedReq extends Request {
   user?: { id: number; name: string; email: string; role: string };
@@ -753,7 +763,388 @@ export function initMotorExchangeDb(): void {
     }
   }
 
+  const mxCols = (
+    motorExchangeDb.prepare(`PRAGMA table_info(mx_listings)`).all() as Array<{ name: string }>
+  ).map((c) => c.name);
+  const ensureMxCol = (name: string, ddl: string) => {
+    if (!mxCols.includes(name)) {
+      motorExchangeDb.exec(`ALTER TABLE mx_listings ADD COLUMN ${name} ${ddl}`);
+    }
+  };
+  ensureMxCol('linked_product_id', 'INTEGER DEFAULT NULL');
+  ensureMxCol('stock', 'INTEGER NOT NULL DEFAULT 1');
+  ensureMxCol('oem_part_number', `TEXT NOT NULL DEFAULT ''`);
+  ensureMxCol('compatible_models_json', `TEXT NOT NULL DEFAULT '[]'`);
+  ensureMxCol('part_category', `TEXT NOT NULL DEFAULT ''`);
+
   initialized = true;
+}
+
+export function syncMotorListingToProduct(mxId: number, actorUserId?: number | null): number | null {
+  try {
+    const mx = motorExchangeDb.prepare(`SELECT * FROM mx_listings WHERE id = ?`).get(mxId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!mx) return null;
+
+    // External preview leads without inventory ownership stay outside checkout catalog
+    if (String(mx.publication_status || '') === 'external_opportunity' && Number(mx.is_external_attributed || 0) === 1) {
+      return mx.linked_product_id ? Number(mx.linked_product_id) : null;
+    }
+
+    const catSlug = String(mx.category_slug || 'commuter');
+    const isSpareOrGear = catSlug === 'spare-parts' || catSlug === 'gear';
+    const prodSubcat = isSpareOrGear ? 'spare-parts' : catSlug === 'services' ? 'services' : 'motorcycles';
+    const approvalStatus =
+      String(mx.publication_status || 'published') === 'published'
+        ? 'approved'
+        : ['rejected', 'expired'].includes(String(mx.publication_status || ''))
+          ? 'rejected'
+          : 'pending';
+    const isAvailable =
+      String(mx.status || 'active') === 'active' &&
+      !['rejected', 'expired'].includes(String(mx.publication_status || ''));
+    const rawStock = Number(mx.stock ?? 1);
+    const effectiveStock = isAvailable ? (catSlug === 'services' ? Math.max(1, rawStock) : Math.max(0, rawStock)) : 0;
+
+    let compatModels: string[] = [];
+    try {
+      const parsed = JSON.parse(String(mx.compatible_models_json || '[]'));
+      if (Array.isArray(parsed)) compatModels = parsed.map((x) => String(x));
+    } catch {
+      compatModels = [];
+    }
+
+    let specsList: Array<{ label: string; value: string }> = [];
+    try {
+      const parsedSpecs = JSON.parse(String(mx.specs_json || '{}'));
+      if (parsedSpecs && typeof parsedSpecs === 'object' && !Array.isArray(parsedSpecs)) {
+        specsList = Object.entries(parsedSpecs as Record<string, unknown>).map(([k, v]) => ({
+          label: k,
+          value: String(v ?? ''),
+        }));
+      }
+    } catch {
+      specsList = [];
+    }
+    if (mx.oem_part_number) {
+      specsList.unshift({ label: 'OEM Part Number', value: String(mx.oem_part_number) });
+    }
+    if (compatModels.length > 0) {
+      specsList.push({ label: 'Compatible Bikes', value: compatModels.join(', ') });
+    }
+
+    const condMap: Record<string, string> = {
+      new: 'Brand New',
+      used: 'Used / Inspected',
+      refurbished: 'Refurbished',
+      service: 'Workshop Service',
+    };
+    const productCond = condMap[String(mx.condition || 'new')] || 'Brand New';
+    const attrJson = JSON.stringify({
+      mx_listing_id: mxId,
+      mx_category: catSlug,
+      oem_part_number: String(mx.oem_part_number || ''),
+      part_category: String(mx.part_category || ''),
+      compatible_models: compatModels,
+      year: Number(mx.year || 2025),
+      engine_cc: Number(mx.engine_cc || 0),
+      powertrain: String(mx.powertrain || 'petrol'),
+      mileage_km: Number(mx.mileage_km || 0),
+      verification_level: Number(mx.verification_level || 1),
+    });
+
+    const existingId = mx.linked_product_id ? Number(mx.linked_product_id) : null;
+    const prodBySlug = marketplaceDb
+      .prepare(`SELECT id, stock FROM products WHERE slug = ? LIMIT 1`)
+      .get(String(mx.slug)) as { id: number; stock: number } | undefined;
+    const existingProd = existingId
+      ? (marketplaceDb.prepare(`SELECT id, stock FROM products WHERE id = ?`).get(existingId) as
+          | { id: number; stock: number }
+          | undefined)
+      : prodBySlug;
+
+    if (existingProd) {
+      const prevStock = Number(existingProd.stock || 0);
+      marketplaceDb
+        .prepare(
+          `UPDATE products
+           SET title = ?, title_am = ?, brand = ?, model = ?, department = 'Motors & Spare Parts',
+               subdepartment = ?, category_slug = 'automotive-motorcycle', subcategory = ?,
+               price_etb = ?, old_price_etb = ?, stock = ?, condition = ?, city = ?, city_origin = ?,
+               image_url = ?, description = ?, specs_json = ?, attributes_json = ?,
+               delivery_options = 'Showroom Pickup, Addis Same-Day Courier & Regional Bus Cargo',
+               seller_id = COALESCE(seller_id, ?), seller_name = ?, seller_phone = ?,
+               approval_status = ?, updated_at = datetime('now')
+           WHERE id = ?`,
+        )
+        .run(
+          String(mx.title),
+          String(mx.title_am || ''),
+          String(mx.brand || 'Motor Brand'),
+          String(mx.model || ''),
+          catSlug,
+          prodSubcat,
+          Number(mx.price_etb || 0),
+          mx.previous_price_etb ? Number(mx.previous_price_etb) : null,
+          effectiveStock,
+          productCond,
+          String(mx.city || 'Addis Ababa'),
+          String(mx.city || 'Addis Ababa'),
+          String(mx.image_url || IMG_HERO),
+          String(mx.description || ''),
+          JSON.stringify(specsList),
+          attrJson,
+          mx.owner_user_id ?? null,
+          String(mx.seller_name || 'FINDIT Motor Seller'),
+          String(mx.seller_phone || ''),
+          approvalStatus,
+          existingProd.id,
+        );
+
+      if (!existingId) {
+        motorExchangeDb.prepare(`UPDATE mx_listings SET linked_product_id = ? WHERE id = ?`).run(existingProd.id, mxId);
+      }
+      if (prevStock !== effectiveStock) {
+        recordInventoryChange({
+          productId: existingProd.id,
+          mxListingId: mxId,
+          delta: effectiveStock - prevStock,
+          previousStock: prevStock,
+          newStock: effectiveStock,
+          reason: 'mx_sync_update',
+          referenceId: `mx:${mxId}`,
+          actorUserId: actorUserId ?? null,
+        });
+      }
+      return existingProd.id;
+    }
+
+    const baseSlug = String(mx.slug || `mx-${mxId}`).slice(0, 72);
+    const conflictSlug = marketplaceDb.prepare(`SELECT id FROM products WHERE slug = ?`).get(baseSlug);
+    const prodSlug = conflictSlug ? `${baseSlug}-mx${mxId}` : baseSlug;
+    const sku = `MX-${String(mxId).padStart(4, '0')}`;
+
+    const ins = marketplaceDb
+      .prepare(
+        `INSERT INTO products (
+          slug, title, title_am, brand, model, sku, department, subdepartment, category_slug, subcategory,
+          price_etb, old_price_etb, wholesale_price_etb, moq, stock, condition, city, city_origin, country,
+          origin_type, image_url, emoji, tag, description, description_am, specs_json, attributes_json,
+          delivery_options, seller_id, seller_name, seller_phone, featured, approval_status
+        ) VALUES (?, ?, ?, ?, ?, ?, 'Motors & Spare Parts', ?, 'automotive-motorcycle', ?, ?, ?, NULL, 1, ?, ?, ?, ?, 'Ethiopia', 'local', ?, ?, ?, ?, ?, ?, ?, 'Showroom Pickup, Addis Same-Day Courier & Regional Bus Cargo', ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        prodSlug,
+        String(mx.title),
+        String(mx.title_am || ''),
+        String(mx.brand || 'Motor Brand'),
+        String(mx.model || ''),
+        sku,
+        catSlug,
+        prodSubcat,
+        Number(mx.price_etb || 0),
+        mx.previous_price_etb ? Number(mx.previous_price_etb) : null,
+        effectiveStock,
+        productCond,
+        String(mx.city || 'Addis Ababa'),
+        String(mx.city || 'Addis Ababa'),
+        String(mx.image_url || IMG_HERO),
+        isSpareOrGear ? '⚙️' : '🏍️',
+        Number(mx.verified || 0) ? 'Verified Motor' : 'Motor Exchange',
+        String(mx.description || ''),
+        String(mx.title_am || mx.description || ''),
+        JSON.stringify(specsList),
+        attrJson,
+        mx.owner_user_id ?? null,
+        String(mx.seller_name || 'FINDIT Motor Seller'),
+        String(mx.seller_phone || ''),
+        Number(mx.featured || 0),
+        approvalStatus,
+      );
+
+    const newProductId = Number(ins.lastInsertRowid);
+    motorExchangeDb.prepare(`UPDATE mx_listings SET linked_product_id = ? WHERE id = ?`).run(newProductId, mxId);
+    marketplaceDb
+      .prepare(`INSERT INTO product_images (product_id, image_url, sort_order, is_primary) VALUES (?, ?, 0, 1)`)
+      .run(newProductId, String(mx.image_url || IMG_HERO));
+    recordInventoryChange({
+      productId: newProductId,
+      mxListingId: mxId,
+      delta: effectiveStock,
+      previousStock: 0,
+      newStock: effectiveStock,
+      reason: 'mx_listing_created',
+      referenceId: `mx:${mxId}`,
+      actorUserId: actorUserId ?? null,
+    });
+    return newProductId;
+  } catch {
+    return null;
+  }
+}
+
+export function syncProductToMotorListing(productId: number): number | null {
+  try {
+    const prod = marketplaceDb.prepare(`SELECT * FROM products WHERE id = ?`).get(productId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!prod) return null;
+    if (String(prod.category_slug || '') !== 'automotive-motorcycle') return null;
+
+    let attrs: Record<string, unknown> = {};
+    try {
+      attrs = JSON.parse(String(prod.attributes_json || '{}'));
+    } catch {
+      attrs = {};
+    }
+
+    const linkedMx =
+      (attrs.mx_listing_id
+        ? (motorExchangeDb
+            .prepare(`SELECT * FROM mx_listings WHERE id = ?`)
+            .get(Number(attrs.mx_listing_id)) as Record<string, unknown> | undefined)
+        : undefined) ||
+      (motorExchangeDb
+        .prepare(`SELECT * FROM mx_listings WHERE linked_product_id = ? OR slug = ? LIMIT 1`)
+        .get(productId, String(prod.slug || '')) as Record<string, unknown> | undefined);
+
+    const stock = Math.max(0, Math.trunc(Number(prod.stock ?? 0)));
+    const approvalStatus = String(prod.approval_status || 'pending');
+    const pubStatus =
+      approvalStatus === 'approved' ? 'published' : approvalStatus === 'rejected' ? 'rejected' : 'review_queue';
+    const mxStatus =
+      approvalStatus === 'rejected' ? 'archived' : stock <= 0 ? 'sold' : 'active';
+
+    if (linkedMx) {
+      motorExchangeDb
+        .prepare(
+          `UPDATE mx_listings
+           SET linked_product_id = ?, title = ?, title_am = ?, price_etb = ?, stock = ?,
+               status = ?, publication_status = ?, verified = ?,
+               last_updated_at = datetime('now'), updated_at = datetime('now')
+           WHERE id = ?`,
+        )
+        .run(
+          productId,
+          String(prod.title || linkedMx.title),
+          String(prod.title_am || linkedMx.title_am || ''),
+          Number(prod.price_etb || linkedMx.price_etb),
+          stock,
+          mxStatus,
+          pubStatus,
+          approvalStatus === 'approved' ? 1 : Number(linkedMx.verified || 0),
+          Number(linkedMx.id),
+        );
+      return Number(linkedMx.id);
+    }
+
+    const subcat = String(prod.subcategory || prod.subdepartment || '').toLowerCase();
+    const isSpare = subcat.includes('spare') || String(prod.sku || '').startsWith('SP-');
+    const catSlug = isSpare ? 'spare-parts' : subcat === 'gear' ? 'gear' : subcat === 'services' ? 'services' : 'commuter';
+    const compatRaw = attrs.compatible_models ?? attrs.compatibleModels;
+    const compatArr = Array.isArray(compatRaw)
+      ? compatRaw.map((x) => String(x).trim()).filter(Boolean)
+      : typeof compatRaw === 'string' && compatRaw.trim()
+        ? compatRaw.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
+        : prod.model
+          ? [String(prod.model)]
+          : [];
+    const oem = String(attrs.oem_part_number || attrs.oemPartNumber || '');
+    const partCat = String(attrs.part_category || attrs.partCategory || (isSpare ? 'Spare Parts' : ''));
+    const condRaw = String(prod.condition || attrs.condition || 'Brand New').toLowerCase();
+    const cond: 'new' | 'used' | 'refurbished' | 'service' =
+      condRaw.includes('used') ? 'used' : condRaw.includes('refurb') ? 'refurbished' : condRaw.includes('service') ? 'service' : 'new';
+
+    const specsObj: Record<string, string> = {};
+    try {
+      const parsedSpecs = JSON.parse(String(prod.specs_json || '[]'));
+      if (Array.isArray(parsedSpecs)) {
+        for (const item of parsedSpecs) {
+          if (item && typeof item === 'object' && 'label' in item && 'value' in item) {
+            specsObj[String((item as Record<string, unknown>).label)] = String((item as Record<string, unknown>).value);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString();
+    const ins = motorExchangeDb
+      .prepare(
+        `INSERT INTO mx_listings (
+          slug, title, title_am, category_slug, condition, brand, model, year,
+          engine_cc, powertrain, mileage_km, transmission, color, price_etb, previous_price_etb,
+          currency, city, district, seller_type, seller_name, seller_phone, owner_user_id,
+          verified, featured, status, image_url, description, specs_json,
+          linked_product_id, stock, oem_part_number, compatible_models_json, part_category,
+          source_key, source_name, original_posted_at, last_updated_at, discovered_at,
+          last_availability_check_at, expires_at, image_permission, publication_status,
+          authorization_status, verification_level, reliability_score, is_external_attributed
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'OEM Direct', 'Standard', ?, ?, 'ETB', ?, '', 'dealer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'findit_seller', 'FINDIT Direct Verified Sellers', ?, ?, ?, ?, ?, 'authorized_studio', ?, ?, ?, 94, 0)`,
+      )
+      .run(
+        String(prod.slug),
+        String(prod.title),
+        String(prod.title_am || ''),
+        catSlug,
+        cond,
+        String(prod.brand || 'OEM'),
+        String(prod.model || ''),
+        Number(attrs.year || 2025),
+        Number(attrs.engine_cc || (isSpare ? 0 : 150)),
+        isSpare ? 'accessory' : 'petrol',
+        Number(prod.price_etb || 0),
+        prod.old_price_etb ? Number(prod.old_price_etb) : null,
+        String(prod.city || 'Addis Ababa'),
+        String(prod.seller_name || 'FINDIT Motor Supplier'),
+        String(prod.seller_phone || '+251 911 000 000'),
+        prod.seller_id ?? null,
+        approvalStatus === 'approved' ? 1 : 0,
+        Number(prod.featured || 0),
+        mxStatus,
+        String(prod.image_url || IMG_GEAR_PARTS),
+        String(prod.description || ''),
+        JSON.stringify(specsObj),
+        productId,
+        stock,
+        oem,
+        JSON.stringify(compatArr),
+        partCat,
+        nowIso,
+        nowIso,
+        nowIso,
+        nowIso,
+        expiresAt,
+        pubStatus,
+        approvalStatus === 'approved' ? 'authorized' : 'pending_admin_review',
+        approvalStatus === 'approved' ? 2 : 1,
+      );
+    return Number(ins.lastInsertRowid);
+  } catch {
+    return null;
+  }
+}
+
+export function syncAllMotorAndSpareParts(): void {
+  const firstPartyMx = motorExchangeDb
+    .prepare(
+      `SELECT id FROM mx_listings
+       WHERE publication_status = 'published' AND is_external_attributed = 0`,
+    )
+    .all() as Array<{ id: number }>;
+  for (const row of firstPartyMx) {
+    syncMotorListingToProduct(Number(row.id));
+  }
+
+  const autoProducts = marketplaceDb
+    .prepare(`SELECT id FROM products WHERE category_slug = 'automotive-motorcycle'`)
+    .all() as Array<{ id: number }>;
+  for (const row of autoProducts) {
+    syncProductToMotorListing(Number(row.id));
+  }
 }
 
 function safeSlug(input: string): string {
@@ -787,8 +1178,32 @@ function formatListing(row: Record<string, unknown>) {
   } catch {
     specs = {};
   }
+  let riskFlags: string[] = [];
+  try {
+    const parsedFlags = JSON.parse(String(row.risk_flags_json || '[]'));
+    if (Array.isArray(parsedFlags)) {
+      riskFlags = parsedFlags.map((x) => String(x));
+    }
+  } catch {
+    riskFlags = [];
+  }
+  let compatibleModels: string[] = [];
+  try {
+    const parsedCompat = JSON.parse(String(row.compatible_models_json || '[]'));
+    if (Array.isArray(parsedCompat)) {
+      compatibleModels = parsedCompat.map((x) => String(x));
+    }
+  } catch {
+    compatibleModels = [];
+  }
   return {
     id: Number(row.id),
+    linked_product_id:
+      row.linked_product_id !== null && row.linked_product_id !== undefined ? Number(row.linked_product_id) : null,
+    stock: row.stock !== null && row.stock !== undefined ? Number(row.stock) : 1,
+    oem_part_number: String(row.oem_part_number || ''),
+    part_category: String(row.part_category || ''),
+    compatible_models: compatibleModels,
     slug: String(row.slug),
     title: String(row.title),
     title_am: String(row.title_am || ''),
@@ -805,6 +1220,8 @@ function formatListing(row: Record<string, unknown>) {
     transmission: String(row.transmission || ''),
     color: String(row.color || ''),
     price_etb: Number(row.price_etb || 0),
+    previous_price_etb:
+      row.previous_price_etb !== null && row.previous_price_etb !== undefined ? Number(row.previous_price_etb) : null,
     currency: String(row.currency || 'ETB'),
     city: String(row.city || 'Addis Ababa'),
     district: String(row.district || ''),
@@ -821,6 +1238,37 @@ function formatListing(row: Record<string, unknown>) {
     views_count: Number(row.views_count || 0),
     created_at: String(row.created_at || ''),
     updated_at: String(row.updated_at || ''),
+    source_key: String(row.source_key || 'findit_seller'),
+    source_name: String(row.source_name || 'FINDIT Direct Verified Sellers'),
+    source_url: String(row.source_url || ''),
+    original_listing_url: String(row.original_listing_url || ''),
+    original_posted_at: String(row.original_posted_at || row.created_at || ''),
+    last_updated_at: String(row.last_updated_at || row.updated_at || ''),
+    discovered_at: String(row.discovered_at || row.created_at || ''),
+    seller_confirmed_at: String(row.seller_confirmed_at || ''),
+    last_availability_check_at: String(row.last_availability_check_at || ''),
+    expires_at: String(row.expires_at || ''),
+    image_permission: String(row.image_permission || 'authorized_studio'),
+    publication_status: String(row.publication_status || 'published'),
+    authorization_status: String(row.authorization_status || 'authorized'),
+    verification_level: Number(row.verification_level ?? (row.verified ? 2 : 1)),
+    verification_notes: String(row.verification_notes || ''),
+    risk_flags: riskFlags,
+    reliability_score: Number(row.reliability_score || 85),
+    registration_status: String(row.registration_status || 'Cleared / Plate Ready'),
+    warranty_info: String(row.warranty_info || ''),
+    engine_type: String(row.engine_type || ''),
+    estimated_market_price_etb: Number(row.estimated_market_price_etb || 0),
+    comparable_count: Number(row.comparable_count || 0),
+    max_recommended_buy_etb: Number(row.max_recommended_buy_etb || 0),
+    est_repair_cost_etb: Number(row.est_repair_cost_etb || 0),
+    est_transport_cost_etb: Number(row.est_transport_cost_etb || 0),
+    est_docs_cost_etb: Number(row.est_docs_cost_etb || 0),
+    expected_resale_etb: Number(row.expected_resale_etb || 0),
+    est_net_profit_etb: Number(row.est_net_profit_etb || 0),
+    est_roi_pct: Number(row.est_roi_pct || 0),
+    opportunity_score: Number(row.opportunity_score || 0),
+    is_external_attributed: Boolean(row.is_external_attributed),
   };
 }
 
@@ -832,6 +1280,12 @@ export function registerMotorExchangeRoutes(
   },
 ): void {
   initMotorExchangeDb();
+  ensureMotorDiscoverySchema();
+  syncAllMotorAndSpareParts();
+  registerMotorDiscoveryRoutes(app, { requireRole: deps.requireRole });
+  startMotorExchangeScheduler();
+
+  const ACTIVE_PUB_SQL = `status = 'active' AND publication_status IN ('published', 'external_opportunity') AND (stock > 0 OR category_slug = 'services')`;
 
   // 1. Live categories with dynamic SQL counts across all 15 categories
   app.get('/api/motor-exchange/categories', (_req: Request, res: Response) => {
@@ -841,7 +1295,7 @@ export function registerMotorExchangeRoutes(
 
     const rawCounts = motorExchangeDb
       .prepare(
-        `SELECT category_slug, COUNT(*) as cnt FROM mx_listings WHERE status = 'active' GROUP BY category_slug`,
+        `SELECT category_slug, COUNT(*) as cnt FROM mx_listings WHERE ${ACTIVE_PUB_SQL} GROUP BY category_slug`,
       )
       .all() as Array<{ category_slug: string; cnt: number }>;
 
@@ -851,14 +1305,14 @@ export function registerMotorExchangeRoutes(
     const newCondCount = Number(
       (
         motorExchangeDb
-          .prepare(`SELECT COUNT(*) as cnt FROM mx_listings WHERE status = 'active' AND condition = 'new'`)
+          .prepare(`SELECT COUNT(*) as cnt FROM mx_listings WHERE ${ACTIVE_PUB_SQL} AND condition = 'new'`)
           .get() as { cnt: number }
       ).cnt,
     );
     const usedCondCount = Number(
       (
         motorExchangeDb
-          .prepare(`SELECT COUNT(*) as cnt FROM mx_listings WHERE status = 'active' AND condition = 'used'`)
+          .prepare(`SELECT COUNT(*) as cnt FROM mx_listings WHERE ${ACTIVE_PUB_SQL} AND condition = 'used'`)
           .get() as { cnt: number }
       ).cnt,
     );
@@ -890,53 +1344,177 @@ export function registerMotorExchangeRoutes(
         `SELECT
           COUNT(*) as total_active,
           SUM(CASE WHEN powertrain = 'electric' THEN 1 ELSE 0 END) as electric_count,
-          SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) as verified_count,
+          SUM(CASE WHEN verified = 1 OR verification_level >= 2 THEN 1 ELSE 0 END) as verified_count,
+          SUM(CASE WHEN is_external_attributed = 1 THEN 1 ELSE 0 END) as external_count,
           SUM(CASE WHEN condition = 'new' THEN 1 ELSE 0 END) as new_count,
           SUM(CASE WHEN condition = 'used' THEN 1 ELSE 0 END) as used_count,
           COALESCE(MIN(price_etb), 0) as min_price_etb,
           COALESCE(MAX(price_etb), 0) as max_price_etb,
           COALESCE(AVG(price_etb), 0) as avg_price_etb
-         FROM mx_listings WHERE status = 'active'`,
+         FROM mx_listings WHERE ${ACTIVE_PUB_SQL}`,
       )
       .get() as Record<string, number>;
 
     const brands = (
       motorExchangeDb
-        .prepare(`SELECT DISTINCT brand FROM mx_listings WHERE status = 'active' ORDER BY brand ASC`)
+        .prepare(`SELECT DISTINCT brand FROM mx_listings WHERE ${ACTIVE_PUB_SQL} ORDER BY brand ASC`)
         .all() as Array<{ brand: string }>
     ).map((r) => r.brand);
 
+    const models = (
+      motorExchangeDb
+        .prepare(`SELECT DISTINCT model FROM mx_listings WHERE ${ACTIVE_PUB_SQL} AND model != '' ORDER BY model ASC`)
+        .all() as Array<{ model: string }>
+    ).map((r) => r.model);
+
     const cities = motorExchangeDb
       .prepare(
-        `SELECT city, COUNT(*) as count FROM mx_listings WHERE status = 'active' GROUP BY city ORDER BY count DESC, city ASC`,
+        `SELECT city, COUNT(*) as count FROM mx_listings WHERE ${ACTIVE_PUB_SQL} GROUP BY city ORDER BY count DESC, city ASC`,
       )
       .all() as Array<{ city: string; count: number }>;
 
     const years = (
       motorExchangeDb
-        .prepare(`SELECT DISTINCT year FROM mx_listings WHERE status = 'active' ORDER BY year DESC`)
+        .prepare(`SELECT DISTINCT year FROM mx_listings WHERE ${ACTIVE_PUB_SQL} ORDER BY year DESC`)
         .all() as Array<{ year: number }>
     ).map((r) => Number(r.year));
+
+    const registrations = (
+      motorExchangeDb
+        .prepare(
+          `SELECT DISTINCT registration_status FROM mx_listings WHERE ${ACTIVE_PUB_SQL} AND registration_status != '' ORDER BY registration_status ASC`,
+        )
+        .all() as Array<{ registration_status: string }>
+    ).map((r) => r.registration_status);
 
     res.json({
       stats: {
         totalActive: Number(summary.total_active || 0),
         electricCount: Number(summary.electric_count || 0),
         verifiedCount: Number(summary.verified_count || 0),
+        externalCount: Number(summary.external_count || 0),
         newCount: Number(summary.new_count || 0),
         usedCount: Number(summary.used_count || 0),
         citiesCount: cities.length,
         minPriceEtb: Number(summary.min_price_etb || 0),
         maxPriceEtb: Number(summary.max_price_etb || 0),
         avgPriceEtb: Math.round(Number(summary.avg_price_etb || 0)),
+        targetInventory: 100,
+        missingFromTarget: Math.max(0, 100 - Number(summary.total_active || 0)),
       },
-      facets: { brands, cities, years },
+      facets: { brands, models, cities, years, registrations },
+    });
+  });
+
+  // 2b. Curated 10 Homepage Sections & 100-Listing Freshness Target Progress
+  app.get('/api/motor-exchange/sections', (req: Request, res: Response) => {
+    const requestedCity = String(req.query.city || 'Addis Ababa').trim() || 'Addis Ababa';
+    const baseSelect = `SELECT l.*, c.name_en as category_name FROM mx_listings l LEFT JOIN mx_categories c ON c.slug = l.category_slug WHERE l.status = 'active' AND l.publication_status IN ('published', 'external_opportunity') AND (l.stock > 0 OR l.category_slug = 'services')`;
+
+    const latest7d = (
+      motorExchangeDb
+        .prepare(`${baseSelect} ORDER BY COALESCE(NULLIF(l.original_posted_at, ''), l.created_at) DESC, l.id DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const bestDeals = (
+      motorExchangeDb
+        .prepare(`${baseSelect} AND l.category_slug NOT IN ('spare-parts','gear','services') ORDER BY l.opportunity_score DESC, l.est_roi_pct DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const verifiedDealer = (
+      motorExchangeDb
+        .prepare(`${baseSelect} AND l.seller_type IN ('dealer', 'importer') AND (l.verified = 1 OR l.verification_level >= 2) ORDER BY l.verification_level DESC, l.featured DESC, l.id DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const affordable = (
+      motorExchangeDb
+        .prepare(`${baseSelect} AND l.category_slug NOT IN ('spare-parts','gear','services') AND l.price_etb <= 360000 ORDER BY l.price_etb ASC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const sport = (
+      motorExchangeDb
+        .prepare(`${baseSelect} AND l.category_slug IN ('sport', 'street') ORDER BY l.opportunity_score DESC, l.engine_cc DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const electric = (
+      motorExchangeDb
+        .prepare(`${baseSelect} AND (l.powertrain = 'electric' OR l.category_slug = 'electric') ORDER BY l.opportunity_score DESC, l.id DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const bestResale = (
+      motorExchangeDb
+        .prepare(`${baseSelect} AND l.est_net_profit_etb > 0 ORDER BY l.est_roi_pct DESC, l.est_net_profit_etb DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    let nearYouRows = motorExchangeDb
+      .prepare(`${baseSelect} AND LOWER(l.city) = LOWER(?) ORDER BY l.opportunity_score DESC, l.id DESC LIMIT 6`)
+      .all(requestedCity) as Array<Record<string, unknown>>;
+    if (nearYouRows.length === 0) {
+      nearYouRows = motorExchangeDb
+        .prepare(`${baseSelect} ORDER BY l.opportunity_score DESC, l.id DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>;
+    }
+    const nearYou = nearYouRows.map(formatListing);
+
+    let reducedRows = motorExchangeDb
+      .prepare(`${baseSelect} AND l.previous_price_etb IS NOT NULL AND l.previous_price_etb > l.price_etb ORDER BY (l.previous_price_etb - l.price_etb) DESC LIMIT 6`)
+      .all() as Array<Record<string, unknown>>;
+    if (reducedRows.length === 0) {
+      reducedRows = motorExchangeDb
+        .prepare(`${baseSelect} AND l.estimated_market_price_etb > l.price_etb AND l.category_slug NOT IN ('spare-parts','gear','services') ORDER BY (l.estimated_market_price_etb - l.price_etb) DESC LIMIT 6`)
+        .all() as Array<Record<string, unknown>>;
+    }
+    const reducedPrices = reducedRows.map(formatListing);
+
+    const progressRow = motorExchangeDb
+      .prepare(
+        `SELECT COUNT(*) as total_active,
+                SUM(CASE WHEN verified = 1 OR verification_level >= 2 THEN 1 ELSE 0 END) as verified_count,
+                SUM(CASE WHEN is_external_attributed = 1 THEN 1 ELSE 0 END) as external_count,
+                MAX(COALESCE(NULLIF(original_posted_at, ''), created_at)) as latest_posted_at
+         FROM mx_listings WHERE ${ACTIVE_PUB_SQL}`,
+      )
+      .get() as Record<string, unknown>;
+
+    const totalActive = Number(progressRow.total_active || 0);
+    res.json({
+      targetProgress: {
+        totalActive,
+        target: 100,
+        missingGap: Math.max(0, 100 - totalActive),
+        verifiedCount: Number(progressRow.verified_count || 0),
+        externalPreviewCount: Number(progressRow.external_count || 0),
+        latestPostedAt: String(progressRow.latest_posted_at || ''),
+      },
+      nearYouCity: requestedCity,
+      sections: {
+        latest7d,
+        bestDeals,
+        verifiedDealer,
+        affordable,
+        sport,
+        electric,
+        bestResale,
+        nearYou,
+        reducedPrices,
+      },
     });
   });
 
   // 3. Multi-facet search & filtering
   app.get('/api/motor-exchange/listings', (req: Request, res: Response) => {
-    const where: string[] = [`l.status = 'active'`];
+    const where: string[] = [
+      `l.status = 'active'`,
+      `l.publication_status IN ('published', 'external_opportunity')`,
+      `(l.stock > 0 OR l.category_slug = 'services')`,
+    ];
     const params: Array<string | number> = [];
 
     const category = String(req.query.category || '').trim().toLowerCase();
@@ -949,6 +1527,25 @@ export function registerMotorExchangeRoutes(
         where.push(`l.category_slug = ?`);
         params.push(category);
       }
+    }
+
+    const section = String(req.query.section || '').trim().toLowerCase();
+    if (section === 'latest_7d') {
+      where.push(`COALESCE(NULLIF(l.original_posted_at, ''), l.created_at) >= datetime('now', '-7 days')`);
+    } else if (section === 'best_deals') {
+      where.push(`l.opportunity_score >= 65 AND l.category_slug NOT IN ('spare-parts','gear','services')`);
+    } else if (section === 'verified_dealer') {
+      where.push(`l.seller_type IN ('dealer','importer') AND (l.verified = 1 OR l.verification_level >= 2)`);
+    } else if (section === 'affordable') {
+      where.push(`l.price_etb <= 360000 AND l.category_slug NOT IN ('spare-parts','gear','services')`);
+    } else if (section === 'sport') {
+      where.push(`l.category_slug IN ('sport','street')`);
+    } else if (section === 'electric') {
+      where.push(`(l.powertrain = 'electric' OR l.category_slug = 'electric')`);
+    } else if (section === 'best_resale') {
+      where.push(`l.est_net_profit_etb > 0`);
+    } else if (section === 'price_reduced') {
+      where.push(`((l.previous_price_etb IS NOT NULL AND l.previous_price_etb > l.price_etb) OR l.estimated_market_price_etb > l.price_etb)`);
     }
 
     const condition = String(req.query.condition || '').trim().toLowerCase();
@@ -969,6 +1566,18 @@ export function registerMotorExchangeRoutes(
       params.push(brand);
     }
 
+    const model = String(req.query.model || '').trim();
+    if (model && model !== 'all') {
+      where.push(`(LOWER(l.model) LIKE LOWER(?) OR LOWER(l.title) LIKE LOWER(?))`);
+      params.push(`%${model}%`, `%${model}%`);
+    }
+
+    const registration = String(req.query.registration || '').trim();
+    if (registration && registration !== 'all') {
+      where.push(`LOWER(l.registration_status) LIKE LOWER(?)`);
+      params.push(`%${registration}%`);
+    }
+
     const powertrain = String(req.query.powertrain || '').trim().toLowerCase();
     if (powertrain && ['petrol', 'electric', 'hybrid', 'accessory', 'service'].includes(powertrain)) {
       where.push(`l.powertrain = ?`);
@@ -983,7 +1592,7 @@ export function registerMotorExchangeRoutes(
 
     const verifiedOnly = String(req.query.verified || '').trim() === 'true';
     if (verifiedOnly) {
-      where.push(`l.verified = 1`);
+      where.push(`(l.verified = 1 OR l.verification_level >= 2)`);
     }
 
     const minPrice = Number(req.query.minPrice);
@@ -1016,18 +1625,33 @@ export function registerMotorExchangeRoutes(
       params.push(minYear);
     }
 
+    const oem = String(req.query.oem || '').trim();
+    if (oem) {
+      where.push(`LOWER(l.oem_part_number) LIKE LOWER(?)`);
+      params.push(`%${oem}%`);
+    }
+
+    const compatibleModel = String(req.query.compatibleModel || '').trim();
+    if (compatibleModel) {
+      where.push(`(LOWER(l.compatible_models_json) LIKE LOWER(?) OR LOWER(l.model) LIKE LOWER(?) OR LOWER(l.title) LIKE LOWER(?))`);
+      params.push(`%${compatibleModel}%`, `%${compatibleModel}%`, `%${compatibleModel}%`);
+    }
+
     const q = String(req.query.q || '').trim().slice(0, 120);
     if (q) {
       const like = `%${q}%`;
       where.push(
-        `(l.title LIKE ? OR l.brand LIKE ? OR l.model LIKE ? OR l.city LIKE ? OR l.district LIKE ? OR l.description LIKE ?)`,
+        `(l.title LIKE ? OR l.brand LIKE ? OR l.model LIKE ? OR l.city LIKE ? OR l.district LIKE ? OR l.description LIKE ? OR l.oem_part_number LIKE ? OR l.compatible_models_json LIKE ?)`,
       );
-      params.push(like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like);
     }
 
     const sortKey = String(req.query.sort || 'featured');
-    let orderBy = `l.featured DESC, l.id DESC`;
-    if (sortKey === 'newest') orderBy = `l.created_at DESC, l.id DESC`;
+    let orderBy = `l.featured DESC, l.opportunity_score DESC, l.id DESC`;
+    if (sortKey === 'newest') orderBy = `COALESCE(NULLIF(l.original_posted_at, ''), l.created_at) DESC, l.id DESC`;
+    if (sortKey === 'opportunity_desc') orderBy = `l.opportunity_score DESC, l.id DESC`;
+    if (sortKey === 'resale_desc') orderBy = `l.est_roi_pct DESC, l.est_net_profit_etb DESC`;
+    if (sortKey === 'price_drop') orderBy = `(COALESCE(l.previous_price_etb, l.estimated_market_price_etb) - l.price_etb) DESC, l.opportunity_score DESC`;
     if (sortKey === 'price_asc') orderBy = `l.price_etb ASC`;
     if (sortKey === 'price_desc') orderBy = `l.price_etb DESC`;
     if (sortKey === 'cc_desc') orderBy = `l.engine_cc DESC, l.battery_range_km DESC`;
@@ -1040,15 +1664,170 @@ export function registerMotorExchangeRoutes(
          LEFT JOIN mx_categories c ON c.slug = l.category_slug
          WHERE ${where.join(' AND ')}
          ORDER BY ${orderBy}
-         LIMIT 120`,
+         LIMIT 150`,
       )
       .all(...params) as Array<Record<string, unknown>>;
 
     res.json({ listings: rows.map(formatListing), total: rows.length });
   });
 
-  // 4. Single listing detail + view counter increment
-  app.get('/api/motor-exchange/listings/:idOrSlug', (req: Request, res: Response) => {
+  // 3b. Compatibility & Multi-Supplier Comparison
+  app.get('/api/motor-exchange/compatibility', (req: Request, res: Response) => {
+    const model = String(req.query.model || '').trim();
+    const oem = String(req.query.oem || '').trim();
+    const q = String(req.query.q || '').trim();
+    const category = String(req.query.category || '').trim().toLowerCase();
+
+    const where: string[] = [
+      `l.status = 'active'`,
+      `l.publication_status IN ('published', 'external_opportunity')`,
+      `(l.stock > 0 OR l.category_slug = 'services')`,
+    ];
+    const params: Array<string | number> = [];
+
+    if (category && category !== 'all') {
+      where.push(`l.category_slug = ?`);
+      params.push(category);
+    } else {
+      where.push(`l.category_slug IN ('spare-parts', 'gear', 'services', 'commuter', 'sport', 'electric')`);
+    }
+
+    if (model) {
+      where.push(`(LOWER(l.compatible_models_json) LIKE LOWER(?) OR LOWER(l.model) LIKE LOWER(?) OR LOWER(l.title) LIKE LOWER(?))`);
+      params.push(`%${model}%`, `%${model}%`, `%${model}%`);
+    }
+    if (oem) {
+      where.push(`LOWER(l.oem_part_number) LIKE LOWER(?)`);
+      params.push(`%${oem}%`);
+    }
+    if (q) {
+      const like = `%${q}%`;
+      where.push(`(l.title LIKE ? OR l.brand LIKE ? OR l.model LIKE ? OR l.oem_part_number LIKE ? OR l.compatible_models_json LIKE ?)`);
+      params.push(like, like, like, like, like);
+    }
+
+    const items = (
+      motorExchangeDb
+        .prepare(
+          `SELECT l.*, c.name_en as category_name
+           FROM mx_listings l
+           LEFT JOIN mx_categories c ON c.slug = l.category_slug
+           WHERE ${where.join(' AND ')}
+           ORDER BY l.price_etb ASC, l.verified DESC
+           LIMIT 80`,
+        )
+        .all(...params) as Array<Record<string, unknown>>
+    ).map(formatListing);
+
+    const bySupplierMap = new Map<string, {
+      supplierName: string;
+      city: string;
+      verified: boolean;
+      itemCount: number;
+      minPriceEtb: number;
+      avgPriceEtb: number;
+      totalStock: number;
+      items: ReturnType<typeof formatListing>[];
+    }>();
+
+    for (const item of items) {
+      const key = `${item.seller_name.toLowerCase()}|${item.city.toLowerCase()}`;
+      const existingGroup = bySupplierMap.get(key);
+      if (existingGroup) {
+        existingGroup.itemCount += 1;
+        existingGroup.minPriceEtb = Math.min(existingGroup.minPriceEtb, item.price_etb);
+        existingGroup.totalStock += item.stock;
+        existingGroup.items.push(item);
+        existingGroup.avgPriceEtb = Math.round(
+          existingGroup.items.reduce((s, x) => s + x.price_etb, 0) / existingGroup.items.length,
+        );
+      } else {
+        bySupplierMap.set(key, {
+          supplierName: item.seller_name,
+          city: item.city,
+          verified: item.verified,
+          itemCount: 1,
+          minPriceEtb: item.price_etb,
+          avgPriceEtb: Math.round(item.price_etb),
+          totalStock: item.stock,
+          items: [item],
+        });
+      }
+    }
+
+    res.json({
+      items,
+      suppliers: Array.from(bySupplierMap.values()).sort((a, b) => a.minPriceEtb - b.minPriceEtb),
+    });
+  });
+
+  // 3c. Public Order Tracking (Order Number + Phone Verification, PII-safe)
+  app.get('/api/motor-exchange/orders/track', (req: Request, res: Response) => {
+    const orderNumber = String(req.query.orderNumber || '').trim();
+    const phoneRaw = String(req.query.phone || '').replace(/\D+/g, '');
+    if (!orderNumber || phoneRaw.length < 6) {
+      res.status(400).json({ error: 'Order number and at least the last 6 digits of your phone number are required.' });
+      return;
+    }
+
+    const order = marketplaceDb
+      .prepare(
+        `SELECT id, order_number, buyer_phone, delivery_city, delivery_address, shipping_method,
+                shipping_fee_etb, subtotal_etb, total_etb, payment_method, payment_status,
+                order_status, created_at
+         FROM orders WHERE LOWER(order_number) = LOWER(?) LIMIT 1`,
+      )
+      .get(orderNumber) as Record<string, unknown> | undefined;
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    const storedDigits = String(order.buyer_phone || '').replace(/\D+/g, '');
+    const phoneNeedle = phoneRaw.slice(-6);
+    if (!storedDigits.endsWith(phoneNeedle) && storedDigits !== phoneRaw) {
+      res.status(403).json({ error: 'Phone number does not match this order.' });
+      return;
+    }
+
+    const items = marketplaceDb
+      .prepare(`SELECT product_title, quantity, unit_price_etb, (unit_price_etb * quantity) AS total_price_etb FROM order_items WHERE order_id = ?`)
+      .all(Number(order.id));
+    const sellerOrders = marketplaceDb
+      .prepare(
+        `SELECT seller_order_number, seller_name, fulfillment_status, tracking_note, accepted_at, completed_at
+         FROM seller_orders WHERE master_order_id = ?`,
+      )
+      .all(Number(order.id));
+    const delivery = marketplaceDb
+      .prepare(`SELECT status, delivery_fee_etb, driver_name, estimated_delivery_time, delivered_at, created_at FROM deliveries WHERE order_id = ? LIMIT 1`)
+      .get(Number(order.id));
+
+    res.json({
+      order: {
+        order_number: order.order_number,
+        delivery_city: order.delivery_city,
+        shipping_method: order.shipping_method,
+        subtotal_etb: order.subtotal_etb,
+        shipping_fee_etb: order.shipping_fee_etb,
+        total_etb: order.total_etb,
+        payment_method: order.payment_method,
+        payment_status: order.payment_status,
+        order_status: order.order_status,
+        created_at: order.created_at,
+        items,
+        seller_orders: sellerOrders,
+        delivery: delivery || null,
+      },
+      items,
+      sellerOrders,
+      delivery: delivery || null,
+    });
+  });
+
+  // 4. Single listing detail + view counter increment (respects admin review gate)
+  app.get('/api/motor-exchange/listings/:idOrSlug', deps.attachUser, (req: AuthedReq, res: Response) => {
     const raw = String(req.params.idOrSlug || '').trim();
     if (!raw) {
       res.status(400).json({ error: 'Invalid listing identifier.' });
@@ -1069,6 +1848,15 @@ export function registerMotorExchangeRoutes(
       return;
     }
 
+    const pub = String(row.publication_status || '');
+    const isPubliclyVisible = ['published', 'external_opportunity'].includes(pub);
+    const isAdmin = req.user?.role === 'admin';
+    const isOwner = Boolean(req.user && row.owner_user_id && Number(row.owner_user_id) === req.user.id);
+    if (!isPubliclyVisible && !isAdmin && !isOwner) {
+      res.status(404).json({ error: 'Motorcycle listing not found.' });
+      return;
+    }
+
     motorExchangeDb
       .prepare(`UPDATE mx_listings SET views_count = views_count + 1 WHERE id = ?`)
       .run(Number(row.id));
@@ -1078,7 +1866,9 @@ export function registerMotorExchangeRoutes(
         `SELECT l.*, c.name_en as category_name
          FROM mx_listings l
          LEFT JOIN mx_categories c ON c.slug = l.category_slug
-         WHERE l.status = 'active' AND l.category_slug = ? AND l.id != ?
+         WHERE l.status = 'active' AND l.publication_status IN ('published', 'external_opportunity')
+           AND (l.stock > 0 OR l.category_slug = 'services')
+           AND l.category_slug = ? AND l.id != ?
          ORDER BY l.featured DESC, l.id DESC LIMIT 3`,
       )
       .all(String(row.category_slug), Number(row.id)) as Array<Record<string, unknown>>;
@@ -1156,7 +1946,61 @@ export function registerMotorExchangeRoutes(
 
       const slug = safeSlug(title);
       const imageUrl = sanitizeImageUrl(body.image_url, categorySlug);
-      const isVerified = req.user?.role === 'admin' ? 1 : 0;
+      const isAdmin = req.user?.role === 'admin';
+      const isVerified = isAdmin ? 1 : 0;
+      const verLevel = isAdmin ? 2 : 1;
+      const requireApprovalSetting =
+        (
+          marketplaceDb
+            .prepare(`SELECT value FROM platform_settings WHERE key = 'motor_require_admin_approval'`)
+            .get() as { value: string } | undefined
+        )?.value !== '0';
+      const pubStatus = isAdmin || !requireApprovalSetting ? 'published' : 'review_queue';
+      const authStatus = isAdmin || !requireApprovalSetting ? 'authorized' : 'pending_admin_review';
+
+      const stockQty = Math.max(0, Math.min(10000, Math.round(Number(body.stock ?? 1))));
+      const oemPartNumber = String(body.oem_part_number || '').trim().slice(0, 80);
+      const partCategory = String(body.part_category || '').trim().slice(0, 80);
+      const compatModels: string[] = Array.isArray(body.compatible_models)
+        ? body.compatible_models.map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 20)
+        : typeof body.compatible_models === 'string'
+          ? body.compatible_models.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20)
+          : model
+            ? [`${brand} ${model}`]
+            : [];
+
+      const regStatus = String(body.registration_status || 'Cleared / Plate Ready').trim().slice(0, 80);
+      const warrantyInfo = String(body.warranty_info || '').trim().slice(0, 120);
+      const engineType = String(body.engine_type || '').trim().slice(0, 80);
+      const nowIso = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      const dedupHash = crypto
+        .createHash('sha256')
+        .update(`${brand.toLowerCase()}|${model.toLowerCase()}|${year}|${city.toLowerCase()}|${Math.round(priceEtb / 5000)}|${slug}`)
+        .digest('hex')
+        .slice(0, 24);
+
+      const intel = computeListingIntelligence({
+        category_slug: categorySlug,
+        condition: validCond,
+        engine_cc: engineCc,
+        powertrain: validPowertrain,
+        price_etb: priceEtb,
+        city,
+        verification_level: verLevel,
+        reliability_score: 90,
+        registration_status: regStatus,
+        brand,
+      });
+      const flags = scanAnomalyFlags({
+        price_etb: priceEtb,
+        estimated_market_price_etb: intel.estimated_market_price_etb,
+        year,
+        seller_phone: sellerPhone,
+        seller_name: sellerName || 'FINDIT Seller',
+        description,
+        registration_status: regStatus,
+      });
 
       const specsObj: Record<string, string> = {};
       if (body.specs && typeof body.specs === 'object' && !Array.isArray(body.specs)) {
@@ -1173,8 +2017,17 @@ export function registerMotorExchangeRoutes(
             slug, title, title_am, category_slug, condition, brand, model, year,
             engine_cc, powertrain, battery_range_km, mileage_km, transmission, color,
             price_etb, currency, city, district, seller_type, seller_name, seller_phone,
-            owner_user_id, verified, featured, status, image_url, description, specs_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ETB', ?, ?, ?, ?, ?, ?, ?, 0, 'active', ?, ?, ?)`,
+            owner_user_id, verified, featured, status, image_url, description, specs_json,
+            stock, oem_part_number, compatible_models_json, part_category,
+            source_key, source_name, original_posted_at, last_updated_at, discovered_at,
+            last_availability_check_at, expires_at, image_permission, publication_status,
+            authorization_status, verification_level, risk_flags_json, reliability_score,
+            registration_status, warranty_info, engine_type,
+            estimated_market_price_etb, comparable_count, max_recommended_buy_etb,
+            est_repair_cost_etb, est_transport_cost_etb, est_docs_cost_etb,
+            expected_resale_etb, est_net_profit_etb, est_roi_pct, opportunity_score,
+            dedup_hash, is_external_attributed
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ETB', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'findit_seller', 'FINDIT Direct Verified Sellers', ?, ?, ?, ?, ?, 'authorized_seller_upload', ?, ?, ?, ?, 90, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         )
         .run(
           slug,
@@ -1199,10 +2052,41 @@ export function registerMotorExchangeRoutes(
           sellerPhone,
           req.user!.id,
           isVerified,
+          stockQty > 0 || categorySlug === 'services' ? 'active' : 'sold',
           imageUrl,
           description,
           JSON.stringify(specsObj),
+          stockQty,
+          oemPartNumber,
+          JSON.stringify(compatModels),
+          partCategory,
+          nowIso,
+          nowIso,
+          nowIso,
+          nowIso,
+          expiresAt,
+          pubStatus,
+          authStatus,
+          verLevel,
+          JSON.stringify(flags),
+          regStatus,
+          warrantyInfo,
+          engineType,
+          intel.estimated_market_price_etb,
+          intel.comparable_count,
+          intel.max_recommended_buy_etb,
+          intel.est_repair_cost_etb,
+          intel.est_transport_cost_etb,
+          intel.est_docs_cost_etb,
+          intel.expected_resale_etb,
+          intel.est_net_profit_etb,
+          intel.est_roi_pct,
+          intel.opportunity_score,
+          dedupHash,
         );
+
+      const createdId = Number(result.lastInsertRowid);
+      syncMotorListingToProduct(createdId, req.user!.id);
 
       const created = motorExchangeDb
         .prepare(
@@ -1211,13 +2095,13 @@ export function registerMotorExchangeRoutes(
            LEFT JOIN mx_categories c ON c.slug = l.category_slug
            WHERE l.id = ?`,
         )
-        .get(Number(result.lastInsertRowid)) as Record<string, unknown>;
+        .get(createdId) as Record<string, unknown>;
 
-      res.status(201).json({ listing: formatListing(created) });
+      res.status(201).json({ listing: formatListing(created), requiresApproval: pubStatus !== 'published' });
     },
   );
 
-  // 6. Owner/Admin edit or mark sold
+  // 6. Owner/Admin edit stock, price, details, or mark sold
   app.patch(
     '/api/motor-exchange/listings/:id',
     deps.requireRole(['buyer', 'seller', 'admin']),
@@ -1241,24 +2125,91 @@ export function registerMotorExchangeRoutes(
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
-      const status =
+      const prevStock = Number(existing.stock ?? 1);
+      const nextStock =
+        body.stock !== undefined && Number.isFinite(Number(body.stock))
+          ? Math.max(0, Math.min(10000, Math.round(Number(body.stock))))
+          : prevStock;
+
+      let status =
         body.status && ['active', 'sold', 'pending', 'archived'].includes(String(body.status))
           ? String(body.status)
           : String(existing.status);
+      if (nextStock <= 0 && String(existing.category_slug) !== 'services') {
+        status = 'sold';
+      } else if (nextStock > 0 && body.status === undefined && existing.status === 'sold') {
+        status = 'active';
+      }
+
       const priceEtb =
         body.price_etb !== undefined && Number.isFinite(Number(body.price_etb)) && Number(body.price_etb) > 0
           ? Number(body.price_etb)
           : Number(existing.price_etb);
       const verified = isAdmin && body.verified !== undefined ? (body.verified ? 1 : 0) : Number(existing.verified);
       const featured = isAdmin && body.featured !== undefined ? (body.featured ? 1 : 0) : Number(existing.featured);
+      const title = body.title ? String(body.title).trim().slice(0, 140) : String(existing.title);
+      const description =
+        body.description !== undefined ? String(body.description).trim().slice(0, 1500) : String(existing.description || '');
+      const city = body.city ? String(body.city).trim().slice(0, 60) : String(existing.city);
+      const oemPartNumber =
+        body.oem_part_number !== undefined
+          ? String(body.oem_part_number).trim().slice(0, 80)
+          : String(existing.oem_part_number || '');
+      const partCategory =
+        body.part_category !== undefined
+          ? String(body.part_category).trim().slice(0, 80)
+          : String(existing.part_category || '');
+      const compatJson =
+        body.compatible_models !== undefined
+          ? JSON.stringify(
+              Array.isArray(body.compatible_models)
+                ? body.compatible_models.map((x) => String(x).trim()).filter(Boolean)
+                : String(body.compatible_models)
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+            )
+          : String(existing.compatible_models_json || '[]');
+
+      const oldPrice = Number(existing.price_etb);
+      const priceChanged = Math.abs(priceEtb - oldPrice) >= 1;
+      const prevPrice = priceChanged ? oldPrice : (existing.previous_price_etb ?? null);
 
       motorExchangeDb
         .prepare(
           `UPDATE mx_listings
-           SET status = ?, price_etb = ?, verified = ?, featured = ?, updated_at = datetime('now')
+           SET title = ?, description = ?, city = ?, status = ?, stock = ?,
+               price_etb = ?, previous_price_etb = ?, verified = ?, featured = ?,
+               oem_part_number = ?, part_category = ?, compatible_models_json = ?,
+               last_updated_at = datetime('now'), updated_at = datetime('now')
            WHERE id = ?`,
         )
-        .run(status, priceEtb, verified, featured, id);
+        .run(
+          title,
+          description,
+          city,
+          status,
+          nextStock,
+          priceEtb,
+          prevPrice,
+          verified,
+          featured,
+          oemPartNumber,
+          partCategory,
+          compatJson,
+          id,
+        );
+
+      if (priceChanged) {
+        motorExchangeDb
+          .prepare(
+            `INSERT INTO mx_price_history (history_uid, listing_id, asking_price_etb, previous_price_etb, source_key, recorded_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(`ph_${id}_${Date.now().toString(36)}`, id, priceEtb, oldPrice, String(existing.source_key || 'findit_seller'), new Date().toISOString());
+      }
+      recomputeAllPriceIntelligence();
+      syncMotorListingToProduct(id, req.user!.id);
 
       const updated = motorExchangeDb
         .prepare(
