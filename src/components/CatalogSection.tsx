@@ -53,6 +53,7 @@ import { ZeroResultRescueBox } from './ZeroResultRescueBox';
 import { DynamicShoppingShelves } from './ShoppingShelves';
 import { BudgetShopStudio } from './BudgetShopStudio';
 import { MotorcyclesHomepagePromoCard } from './MotorcyclesSupermarketIcons';
+import { ArbaMinchPartsPromoCard } from './ArbaMinchPartsIcons';
 
 interface CatalogSectionProps {
   products: Product[];
@@ -112,6 +113,7 @@ interface CatalogSectionProps {
   onOpenMotorcyclesSupermarket?: () => void;
   onOpenInventoryManager?: () => void;
   onOpenMotorExchange?: () => void;
+  onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
   catalogVersion?: number;
 }
 
@@ -188,6 +190,7 @@ export function CatalogSection({
   onOpenMotorcyclesSupermarket,
   onOpenInventoryManager,
   onOpenMotorExchange,
+  onOpenArbaMinchParts,
   catalogVersion = 0,
 }: CatalogSectionProps) {
   const t = COPY[language];
@@ -570,6 +573,14 @@ export function CatalogSection({
           onOpenSupermarket={onOpenMotorcyclesSupermarket}
           onOpenInventoryManager={onOpenInventoryManager}
           onOpenMotorExchange={onOpenMotorExchange}
+        />
+      )}
+
+      {/* 3C. PERMANENT DEPARTMENT PROMO: ARBA MINCH MOTOR PARTS DISTRIBUTION */}
+      {onOpenArbaMinchParts && (
+        <ArbaMinchPartsPromoCard
+          language={language}
+          onOpenPortal={onOpenArbaMinchParts}
         />
       )}
 
@@ -2255,6 +2266,7 @@ export function CategoriesDirectoryView({
   onOpenMotorcyclesSupermarket,
   onOpenInventoryManager,
   onOpenMotorExchange,
+  onOpenArbaMinchParts,
 }: {
   categories: Category[];
   language: LanguageCode;
@@ -2262,6 +2274,7 @@ export function CategoriesDirectoryView({
   onOpenMotorcyclesSupermarket?: () => void;
   onOpenInventoryManager?: () => void;
   onOpenMotorExchange?: () => void;
+  onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
 }) {
   const groups = useMemo(() => {
     const map = new Map<string, Category[]>();
@@ -2290,6 +2303,13 @@ export function CategoriesDirectoryView({
           onOpenSupermarket={onOpenMotorcyclesSupermarket}
           onOpenInventoryManager={onOpenInventoryManager}
           onOpenMotorExchange={onOpenMotorExchange}
+        />
+      )}
+
+      {onOpenArbaMinchParts && (
+        <ArbaMinchPartsPromoCard
+          language={language}
+          onOpenPortal={onOpenArbaMinchParts}
         />
       )}
 

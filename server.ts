@@ -156,6 +156,8 @@ import {
   registerSupermarketAndInventoryAgentRoutes,
   startChatGptInventoryScheduler,
 } from './src/server/chatgptInventoryAgent.ts';
+import { registerArbaMinchPartsRoutes } from './src/server/arbaMinchPartsRoutes.ts';
+import { startArbaMinchPartsScheduler } from './src/server/arbaMinchPartsEngine.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -11242,6 +11244,12 @@ registerSupermarketAndInventoryAgentRoutes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// FINDIT MOTOR PARTS DISTRIBUTION — ARBA MINCH WHOLESALE EMPIRE (/motor-exchange/parts)
+registerArbaMinchPartsRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // FINDIT AI OPPORTUNITY ENGINE BRIDGE (/api/faioe/status & /api/faioe/bridge/:engine/*)
 registerFaioeRoutes(app);
 
@@ -11321,6 +11329,13 @@ const PUBLIC_ROUTE_SEO: Record<
       'Shop verified motorcycles, Bajaj Boxer, TVS Apache, electric bikes, and genuine Ethiopian motorcycle spare parts with upfront ETB pricing and pickup or courier delivery.',
     schemaType: 'CollectionPage',
     image: '/src/assets/images/motor_hero_2070_1797686033016.jpg',
+  },
+  'motor-exchange/parts': {
+    title: 'MOTOR PARTS & ACCESSORIES · Arba Minch Wholesale & Retail Distribution | FINDIT ETHIO',
+    description:
+      'Buy wholesale & retail motorcycle spare parts in Arba Minch, Chencha, Sawla, Konso, Wolaita Sodo, Jinka, Dilla & Hawassa — Bajaj, TVS, Yamaha, Honda, Suzuki, Lifan & EVs.',
+    schemaType: 'CollectionPage',
+    image: '/src/assets/images/arba_minch_wholesale_hub_1797759614788.jpg',
   },
   'motorcycles-spare-parts': {
     title: 'MOTORCYCLES & SPARE PARTS Supermarket · 30 Categories & 18+ Brands | Ethio Find It',
@@ -11687,6 +11702,33 @@ app.get('/sitemap.xml', (_req: Request, res: Response) => {
         xml += '    <priority>0.82</priority>\n';
         xml += '  </url>\n';
       }
+
+      // Arba Minch Wholesale & Retail Motor Parts Distribution Hub + Regional Cities + Top SKUs
+      const ampZones = motorExchangeDb.prepare('SELECT city_slug FROM amp_delivery_zones').all() as Array<{ city_slug: string }>;
+      for (const z of ampZones) {
+        xml += '  <url>\n';
+        xml += `    <loc>${escapeXml(`${baseUrl}/motor-exchange/parts/location/${encodeURIComponent(z.city_slug)}`)}</loc>\n`;
+        xml += `    <lastmod>${currentDate}</lastmod>\n`;
+        xml += '    <changefreq>daily</changefreq>\n';
+        xml += '    <priority>0.88</priority>\n';
+        xml += '  </url>\n';
+      }
+      const ampTop = motorExchangeDb
+        .prepare(
+          `SELECT slug, updated_at FROM amp_products
+           WHERE status = 'active'
+           ORDER BY physical_stock DESC, planned_starter_qty DESC, id ASC
+           LIMIT 250`
+        )
+        .all() as Array<{ slug: string; updated_at: string }>;
+      for (const ap of ampTop) {
+        xml += '  <url>\n';
+        xml += `    <loc>${escapeXml(`${baseUrl}/motor-exchange/parts/${encodeURIComponent(ap.slug)}`)}</loc>\n`;
+        xml += `    <lastmod>${(ap.updated_at || currentDate).slice(0, 10)}</lastmod>\n`;
+        xml += '    <changefreq>daily</changefreq>\n';
+        xml += '    <priority>0.86</priority>\n';
+        xml += '  </url>\n';
+      }
     } catch {
       // ignore if motorExchangeDb not yet ready
     }
@@ -12011,6 +12053,63 @@ function injectListingSeoHtml(html: string, req: Request): string {
         .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${escapeHtmlAttr(seoTitle)}" />`)
         .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${escapeHtmlAttr(seoDesc)}" />`)
         .replace('</head>', `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n</head>`);
+    }
+  }
+
+  // 0D-0. Arba Minch Motor Parts & Accessories (/motor-exchange/parts, /location/:city, /:slug)
+  const ampLocMatch = req.path.match(/^\/motor-exchange\/parts\/location\/([^/?#]+)$/i);
+  if (ampLocMatch) {
+    const citySlug = decodeURIComponent(ampLocMatch[1]).trim().toLowerCase();
+    const zone = motorExchangeDb
+      .prepare('SELECT * FROM amp_delivery_zones WHERE city_slug = ? LIMIT 1')
+      .get(citySlug) as Record<string, unknown> | undefined;
+    const cityName = zone ? String(zone.city_name) : citySlug.replace(/-/g, ' ');
+    const seoTitle = `Motorcycle Spare Parts Wholesale & Retail in ${cityName}, Ethiopia | FINDIT Arba Minch Hub`;
+    const seoDesc = `Order genuine Bajaj, TVS, Yamaha, Honda, Suzuki & Lifan spare parts delivered to ${cityName} from FindIt Motor Parts Arba Minch Hub.`;
+    const canonicalUrl = `${baseUrl}/motor-exchange/parts/location/${encodeURIComponent(citySlug)}`;
+    return outHtml
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoTitle)}</title>`)
+      .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(seoDesc)}" />`)
+      .replace('</head>', `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n</head>`);
+  }
+
+  const ampProdMatch = req.path.match(/^\/motor-exchange\/parts\/([^/?#]+)$/i);
+  if (ampProdMatch) {
+    const partSlug = decodeURIComponent(ampProdMatch[1]).trim();
+    const ampPart = motorExchangeDb
+      .prepare("SELECT * FROM amp_products WHERE (LOWER(slug) = LOWER(?) OR UPPER(sku) = UPPER(?)) AND status = 'active' LIMIT 1")
+      .get(partSlug, partSlug) as Record<string, unknown> | undefined;
+    if (ampPart) {
+      const stockNum = Number(ampPart.physical_stock || 0);
+      const retailPrice = Number(ampPart.level3_retail_etb || 0);
+      const seoTitle = `${String(ampPart.title)}${ampPart.title_am ? ` | ${String(ampPart.title_am)}` : ''} — Arba Minch Parts | FINDIT ETHIO`;
+      const seoDesc = `${String(ampPart.description || ampPart.title)} (${String(ampPart.oem_part_number || ampPart.sku)}).`.slice(0, 160);
+      const canonicalUrl = `${baseUrl}/motor-exchange/parts/${encodeURIComponent(String(ampPart.slug))}`;
+      const productSchema = {
+        '@context': 'https://schema.org/',
+        '@type': 'Product',
+        name: String(ampPart.title),
+        sku: String(ampPart.sku),
+        mpn: String(ampPart.oem_part_number || ampPart.sku),
+        gtin13: String(ampPart.barcode || ''),
+        brand: { '@type': 'Brand', name: String(ampPart.make_name || 'OEM') },
+        description: String(ampPart.description || ampPart.title),
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'ETB',
+          price: retailPrice > 0 ? retailPrice : 0,
+          availability: stockNum > 0 ? 'https://schema.org/InStock' : 'https://schema.org/PreOrder',
+          seller: { '@type': 'Organization', name: 'FINDIT Motor Parts — Arba Minch Wholesale Hub' },
+        },
+      };
+      return outHtml
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seoTitle)}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(seoDesc)}" />`)
+        .replace(
+          '</head>',
+          `  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n  <script type="application/ld+json">${serializeJsonLdSafe(productSchema)}</script>\n</head>`,
+        );
     }
   }
 
@@ -12487,6 +12586,9 @@ async function startServer() {
         '/my-first-payment',
         '/deal-connector',
         '/global-brokers',
+        '/motor-exchange/parts',
+        '/motor-exchange/parts/location/:city',
+        '/motor-exchange/parts/:slug',
         '/motor-exchange',
         '/motor-exchange/category/:slug',
         '/motor-exchange/:slug',
@@ -12619,6 +12721,7 @@ async function startServer() {
   startProductAcquisitionLoop();
   startAutonomousOperationsLoop();
   startChatGptInventoryScheduler();
+  startArbaMinchPartsScheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

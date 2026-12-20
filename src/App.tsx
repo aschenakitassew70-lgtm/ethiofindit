@@ -60,6 +60,7 @@ import { SponsorInquiryModal } from './components/SponsorInquiryModal';
 import { MotorsPortal } from './components/MotorsPortal';
 import { MotorExchangePortal } from './components/MotorExchangePortal';
 import { MotorcyclesSupermarketPortal } from './components/MotorcyclesSupermarketPortal';
+import { ArbaMinchPartsPortal, type ArbaMinchTab } from './components/ArbaMinchPartsPortal';
 import { CarsPortal } from './components/CarsPortal';
 import { RealEstatePortal } from './components/RealEstatePortal';
 import { ElectronicsPortal } from './components/ElectronicsPortal';
@@ -125,6 +126,7 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'marketplace',
   'categories',
   'motor-exchange',
+  'arba-minch-parts',
   'motorcycles-spare-parts',
   'inventory-manager',
   'motors',
@@ -172,6 +174,11 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: 'FINDIT Motor Exchange 2070 · Motorcycles, Electric Bikes, Bajaj & Gear | Ethio Find It',
     description:
       'Shop sport, street, commuter, touring, adventure, off-road, electric motorcycles, scooters, three-wheelers, spare parts, helmets, and certified repair services across Ethiopia.',
+  },
+  'arba-minch-parts': {
+    title: 'Arba Minch Motor Parts Distribution · 50 Categories Wholesale & Retail | Ethio Find It',
+    description:
+      '1,050+ distinct motorcycle spare part SKUs in Arba Minch, Ethiopia. Verified compatibility for Bajaj, TVS, Yamaha, Honda, Suzuki, Lifan & Electric bikes with 3-tier pricing and 10 Southern Ethiopia routes.',
   },
   'motorcycles-spare-parts': {
     title: 'MOTORCYCLES & SPARE PARTS Supermarket · 30 Categories & 19 Brands | Ethio Find It',
@@ -309,6 +316,7 @@ function resolveOpportunitySlugFromPath(pathname: string): string | null {
 function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   const cleanSlug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
   if (cleanSlug === 'owner' || cleanSlug === 'owner-control') return 'owner';
+  if (cleanSlug === 'motor-exchange/parts' || cleanSlug.startsWith('motor-exchange/parts/')) return 'arba-minch-parts';
   if (cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
   if (cleanSlug === 'motorcycles-spare-parts' || cleanSlug.startsWith('motorcycles-spare-parts/')) return 'motorcycles-spare-parts';
   if (cleanSlug === 'inventory-manager') return 'inventory-manager';
@@ -364,8 +372,41 @@ export default function App() {
   const [motorRouteSlug, setMotorRouteSlug] = useState<string | null>(() => {
     try {
       const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
-      if (p.toLowerCase().startsWith('motor-exchange/') && !p.toLowerCase().startsWith('motor-exchange/category/')) {
+      const low = p.toLowerCase();
+      if (
+        low.startsWith('motor-exchange/') &&
+        !low.startsWith('motor-exchange/category/') &&
+        low !== 'motor-exchange/parts' &&
+        !low.startsWith('motor-exchange/parts/')
+      ) {
         return decodeURIComponent(p.slice('motor-exchange/'.length));
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const [ampInitialTab, setAmpInitialTab] = useState<ArbaMinchTab>('catalog');
+  const [ampCitySlug, setAmpCitySlug] = useState<string | null>(() => {
+    try {
+      const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      if (p.toLowerCase().startsWith('motor-exchange/parts/location/')) {
+        return decodeURIComponent(p.slice('motor-exchange/parts/location/'.length));
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const [ampProductSlug, setAmpProductSlug] = useState<string | null>(() => {
+    try {
+      const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      const low = p.toLowerCase();
+      if (
+        low.startsWith('motor-exchange/parts/') &&
+        !low.startsWith('motor-exchange/parts/location/')
+      ) {
+        return decodeURIComponent(p.slice('motor-exchange/parts/'.length));
       }
       return null;
     } catch {
@@ -998,15 +1039,37 @@ export default function App() {
       const p = window.location.pathname || '/';
       setOpportunitySlug(resolveOpportunitySlugFromPath(p));
       const clean = p.replace(/^\/+|\/+$/g, '');
-      if (clean.toLowerCase().startsWith('motor-exchange/category/')) {
+      const low = clean.toLowerCase();
+      if (low.startsWith('motor-exchange/parts/location/')) {
+        setAmpCitySlug(decodeURIComponent(clean.slice('motor-exchange/parts/location/'.length)));
+        setAmpProductSlug(null);
+        setMotorRouteCategory('all');
+        setMotorRouteSlug(null);
+      } else if (low.startsWith('motor-exchange/parts/')) {
+        setAmpProductSlug(decodeURIComponent(clean.slice('motor-exchange/parts/'.length)));
+        setAmpCitySlug(null);
+        setMotorRouteCategory('all');
+        setMotorRouteSlug(null);
+      } else if (low === 'motor-exchange/parts') {
+        setAmpCitySlug(null);
+        setAmpProductSlug(null);
+        setMotorRouteCategory('all');
+        setMotorRouteSlug(null);
+      } else if (low.startsWith('motor-exchange/category/')) {
         setMotorRouteCategory(decodeURIComponent(clean.slice('motor-exchange/category/'.length)));
         setMotorRouteSlug(null);
-      } else if (clean.toLowerCase().startsWith('motor-exchange/')) {
+        setAmpCitySlug(null);
+        setAmpProductSlug(null);
+      } else if (low.startsWith('motor-exchange/')) {
         setMotorRouteSlug(decodeURIComponent(clean.slice('motor-exchange/'.length)));
         setMotorRouteCategory('all');
+        setAmpCitySlug(null);
+        setAmpProductSlug(null);
       } else {
         setMotorRouteCategory('all');
         setMotorRouteSlug(null);
+        setAmpCitySlug(null);
+        setAmpProductSlug(null);
       }
       if (clean.toLowerCase().startsWith('motorcycles-spare-parts/category/')) {
         setSupermarketCatSlug(decodeURIComponent(clean.slice('motorcycles-spare-parts/category/'.length)));
@@ -1129,6 +1192,8 @@ export default function App() {
               ? '/owner'
               : nextTab === 'motor-exchange'
                 ? '/motor-exchange'
+              : nextTab === 'arba-minch-parts'
+                ? '/motor-exchange/parts'
               : nextTab === 'motorcycles-spare-parts'
                 ? '/motorcycles-spare-parts'
               : nextTab === 'inventory-manager'
@@ -1437,6 +1502,12 @@ export default function App() {
             onOpenMotorcyclesSupermarket={() => handleTabNavigate('motorcycles-spare-parts')}
             onOpenInventoryManager={() => handleTabNavigate('inventory-manager')}
             onOpenMotorExchange={() => handleTabNavigate('motor-exchange')}
+            onOpenArbaMinchParts={(t) => {
+              setAmpInitialTab(t || 'catalog');
+              setAmpCitySlug(null);
+              setAmpProductSlug(null);
+              handleTabNavigate('arba-minch-parts');
+            }}
           />
         )}
 
@@ -1534,6 +1605,22 @@ export default function App() {
               setCartOpen(true);
             }}
             onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'arba-minch-parts' && (
+          <ArbaMinchPartsPortal
+            language={language}
+            currency={currency}
+            rates={rates}
+            user={user}
+            authToken={authToken}
+            initialTab={ampInitialTab}
+            initialCitySlug={ampCitySlug}
+            initialProductSlug={ampProductSlug}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+            onBack={() => handleTabNavigate('marketplace')}
           />
         )}
 
@@ -1669,6 +1756,12 @@ export default function App() {
             onOpenMotorcyclesSupermarket={() => setActiveTab('motorcycles-spare-parts')}
             onOpenInventoryManager={() => setActiveTab('inventory-manager')}
             onOpenMotorExchange={() => setActiveTab('motor-exchange')}
+            onOpenArbaMinchParts={(t) => {
+              setAmpInitialTab(t || 'catalog');
+              setAmpCitySlug(null);
+              setAmpProductSlug(null);
+              handleTabNavigate('arba-minch-parts');
+            }}
           />
         )}
 
@@ -2413,6 +2506,9 @@ export default function App() {
               <div className="flex flex-col gap-1">
                 <a href="/motorcycles-spare-parts" onClick={(e) => { e.preventDefault(); handleTabNavigate('motorcycles-spare-parts'); }} className="hover:text-[#52A4FF] font-semibold text-[#7DD3FC]">
                   MOTORCYCLES &amp; SPARE PARTS (30 Aisles)
+                </a>
+                <a href="/motor-exchange/parts" onClick={(e) => { e.preventDefault(); handleTabNavigate('arba-minch-parts'); }} className="hover:text-[#E2BC5B] font-semibold text-[#FAF8F3]">
+                  Arba Minch Motor Parts Distribution (50 Categories)
                 </a>
                 <a href="/inventory-manager" onClick={(e) => { e.preventDefault(); handleTabNavigate('inventory-manager'); }} className="hover:text-teal-300 font-medium text-teal-200">
                   CHATGPT — FINDIT INVENTORY MANAGER

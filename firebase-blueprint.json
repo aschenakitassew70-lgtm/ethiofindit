@@ -4217,6 +4217,116 @@
         "created_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["quote_id", "request_id", "seller_uid", "unit_price", "total_price", "currency", "terms_accepted", "status"]
+    },
+    "MotorPartsProduct": {
+      "title": "MotorPartsProduct",
+      "description": "Arba Minch Motor Parts Distribution SKU catalog item synced for cloud inspection",
+      "type": "object",
+      "properties": {
+        "sku": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 120 },
+        "barcode": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 180 },
+        "category_slug": { "type": "string", "maxLength": 64 },
+        "make_slug": { "type": "string", "maxLength": 40 },
+        "physical_stock": { "type": "number" },
+        "planned_starter_qty": { "type": "number" },
+        "landed_cost_etb": { "type": "number" },
+        "level1_wholesale_etb": { "type": "number" },
+        "level2_reseller_etb": { "type": "number" },
+        "level3_retail_etb": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["sku", "slug", "barcode", "title", "category_slug", "make_slug", "physical_stock", "planned_starter_qty", "landed_cost_etb", "level1_wholesale_etb", "level2_reseller_etb", "level3_retail_etb", "status", "updated_at"]
+    },
+    "MotorPartsSupplier": {
+      "title": "MotorPartsSupplier",
+      "description": "Arba Minch Motor Parts verified wholesale supplier directory (admin-only)",
+      "type": "object",
+      "properties": {
+        "supplier_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "supplier_name": { "type": "string", "maxLength": 140 },
+        "city": { "type": "string", "maxLength": 80 },
+        "verification_status": { "type": "string", "maxLength": 48 },
+        "delivery_available": { "type": "boolean" },
+        "last_checked_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["supplier_uid", "supplier_name", "city", "verification_status", "delivery_available", "last_checked_at"]
+    },
+    "MotorPartsWholesaleAccount": {
+      "title": "MotorPartsWholesaleAccount",
+      "description": "B2B wholesale buyer account for mechanics, retailers, dealers, and regional resellers",
+      "type": "object",
+      "properties": {
+        "account_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "owner_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "business_name": { "type": "string", "maxLength": 140 },
+        "customer_type": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 80 },
+        "pricing_tier": { "type": "string", "maxLength": 32 },
+        "approval_status": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["account_uid", "owner_uid", "business_name", "customer_type", "city", "pricing_tier", "approval_status", "created_at"]
+    },
+    "MotorPartsOrder": {
+      "title": "MotorPartsOrder",
+      "description": "Wholesale or retail order/quotation snapshot for Arba Minch Motor Parts",
+      "type": "object",
+      "properties": {
+        "order_number": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "buyer_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "delivery_city": { "type": "string", "maxLength": 80 },
+        "total_etb": { "type": "number" },
+        "order_status": { "type": "string", "maxLength": 40 },
+        "payment_status": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["order_number", "buyer_uid", "delivery_city", "total_etb", "order_status", "payment_status", "created_at"]
+    },
+    "MotorPartsPurchaseOrder": {
+      "title": "MotorPartsPurchaseOrder",
+      "description": "Procurement purchase order requiring admin approval before warehouse receipt (admin-only)",
+      "type": "object",
+      "properties": {
+        "po_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "supplier_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "total_units": { "type": "number" },
+        "total_landed_etb": { "type": "number" },
+        "approval_status": { "type": "string", "maxLength": 48 },
+        "receipt_status": { "type": "string", "maxLength": 48 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["po_uid", "supplier_uid", "total_units", "total_landed_etb", "approval_status", "receipt_status", "created_at"]
+    },
+    "MotorPartsStockMovement": {
+      "title": "MotorPartsStockMovement",
+      "description": "Warehouse bin stock movement audit entry (admin-only)",
+      "type": "object",
+      "properties": {
+        "movement_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "product_sku": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "movement_type": { "type": "string", "maxLength": 48 },
+        "qty_delta": { "type": "number" },
+        "stock_after": { "type": "number" },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["movement_uid", "product_sku", "movement_type", "qty_delta", "stock_after", "created_at"]
+    },
+    "MotorPartsAgentJob": {
+      "title": "MotorPartsAgentJob",
+      "description": "Scheduled automation job telemetry for Arba Minch Motor Parts agents (admin-only)",
+      "type": "object",
+      "properties": {
+        "job_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "cadence": { "type": "string", "maxLength": 48 },
+        "agent_key": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["running", "completed", "failed"] },
+        "db_writes": { "type": "number" },
+        "started_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["job_uid", "cadence", "agent_key", "status", "db_writes", "started_at"]
     }
   },
   "firestore": {
@@ -4579,6 +4689,34 @@
     "/request_quotes/{quoteId}": {
       "schema": "EarnRequestQuote",
       "description": "Seller quotes submitted for Earn With Findit buyer requests"
+    },
+    "/motor_parts_products/{sku}": {
+      "schema": "MotorPartsProduct",
+      "description": "Publicly readable active Arba Minch Motor Parts catalog SKUs (admin write)"
+    },
+    "/motor_parts_suppliers/{supplier_uid}": {
+      "schema": "MotorPartsSupplier",
+      "description": "Admin-only Arba Minch Motor Parts supplier registry"
+    },
+    "/motor_parts_wholesale_accounts/{account_uid}": {
+      "schema": "MotorPartsWholesaleAccount",
+      "description": "B2B wholesale buyer accounts readable by owner or admin"
+    },
+    "/motor_parts_orders/{order_number}": {
+      "schema": "MotorPartsOrder",
+      "description": "Wholesale and retail order snapshots readable by buyer or admin (admin write)"
+    },
+    "/motor_parts_purchase_orders/{po_uid}": {
+      "schema": "MotorPartsPurchaseOrder",
+      "description": "Admin-only procurement purchase orders"
+    },
+    "/motor_parts_stock_movements/{movement_uid}": {
+      "schema": "MotorPartsStockMovement",
+      "description": "Admin-only warehouse stock movement ledger"
+    },
+    "/motor_parts_agent_jobs/{job_uid}": {
+      "schema": "MotorPartsAgentJob",
+      "description": "Admin-only scheduled automation job records"
     }
   }
 }

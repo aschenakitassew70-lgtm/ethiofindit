@@ -4,11 +4,13 @@ import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marke
 import { EarnWalletIcon } from './EarnWithFinditPortal';
 import { MoneyRadarNavButton } from './MoneyRadarIcon';
 import { ChatGptInventoryAgentIcon, MotorcyclesPartsGlowingIcon } from './MotorcyclesSupermarketIcons';
+import { ArbaMinchPartsIcon } from './ArbaMinchPartsIcons';
 
 export type ActiveTab =
   | 'marketplace'
   | 'categories'
   | 'motor-exchange'
+  | 'arba-minch-parts'
   | 'motorcycles-spare-parts'
   | 'inventory-manager'
   | 'motors'
@@ -265,6 +267,21 @@ export function TopBar({
             >
               <ChatGptInventoryAgentIcon className="w-4 h-4 shrink-0" />
               <span>INVENTORY AGENT</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onTabChange('arba-minch-parts')}
+              aria-label="Open MOTOR PARTS & ACCESSORIES — Arba Minch Wholesale Hub"
+              title="MOTOR PARTS & ACCESSORIES — Arba Minch Wholesale & Retail Distribution (/motor-exchange/parts)"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-extrabold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'arba-minch-parts'
+                  ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
+                  : 'bg-[#0F291E] text-[#FAF8F3] border-[#C59B38]/65 hover:border-[#E2BC5B] hover:text-[#E2BC5B]'
+              }`}
+            >
+              <ArbaMinchPartsIcon className="w-4 h-4 shrink-0" />
+              <span>MOTOR PARTS &amp; ACCESSORIES</span>
             </button>
 
             <button

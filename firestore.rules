@@ -2264,5 +2264,191 @@ service cloud.firestore {
       allow update: if isValidId(quoteId) && isVerifiedUser() && (isAdmin() || isOwner(existing().seller_uid) || isOwner(existing().buyer_uid)) && isValidEarnRequestQuote(incoming()) && incoming().quote_id == quoteId;
       allow delete: if isValidId(quoteId) && isAdmin();
     }
+
+    // -------------------------------------------------------------------------
+    // Arba Minch Motor Parts Distribution — /motor-exchange/parts
+    // -------------------------------------------------------------------------
+    function isValidMotorPartsProduct(data) {
+      return data.keys().hasAll([
+          'sku', 'slug', 'barcode', 'title', 'category_slug', 'make_slug',
+          'physical_stock', 'planned_starter_qty', 'landed_cost_etb',
+          'level1_wholesale_etb', 'level2_reseller_etb', 'level3_retail_etb',
+          'status', 'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'sku', 'slug', 'barcode', 'title', 'category_slug', 'make_slug',
+          'physical_stock', 'planned_starter_qty', 'landed_cost_etb',
+          'level1_wholesale_etb', 'level2_reseller_etb', 'level3_retail_etb',
+          'status', 'updated_at'
+        ]) &&
+        isValidId(data.sku) &&
+        data.slug is string && data.slug.size() <= 120 &&
+        data.barcode is string && data.barcode.size() <= 32 &&
+        data.title is string && data.title.size() <= 180 &&
+        data.category_slug is string && data.category_slug.size() <= 64 &&
+        data.make_slug is string && data.make_slug.size() <= 40 &&
+        data.physical_stock is number && data.physical_stock >= 0 &&
+        data.planned_starter_qty is number && data.planned_starter_qty >= 0 &&
+        data.landed_cost_etb is number && data.landed_cost_etb >= 0 &&
+        data.level1_wholesale_etb is number && data.level1_wholesale_etb >= 0 &&
+        data.level2_reseller_etb is number && data.level2_reseller_etb >= 0 &&
+        data.level3_retail_etb is number && data.level3_retail_etb >= 0 &&
+        data.status in ['active', 'inactive'] &&
+        data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function isValidMotorPartsSupplier(data) {
+      return data.keys().hasAll([
+          'supplier_uid', 'supplier_name', 'city', 'verification_status',
+          'delivery_available', 'last_checked_at'
+        ]) &&
+        data.keys().hasOnly([
+          'supplier_uid', 'supplier_name', 'city', 'verification_status',
+          'delivery_available', 'last_checked_at'
+        ]) &&
+        isValidId(data.supplier_uid) &&
+        data.supplier_name is string && data.supplier_name.size() <= 140 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.verification_status is string && data.verification_status.size() <= 48 &&
+        data.delivery_available is bool &&
+        data.last_checked_at is string && data.last_checked_at.size() <= 64;
+    }
+
+    function isValidMotorPartsWholesaleAccount(data) {
+      return data.keys().hasAll([
+          'account_uid', 'owner_uid', 'business_name', 'customer_type',
+          'city', 'pricing_tier', 'approval_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'account_uid', 'owner_uid', 'business_name', 'customer_type',
+          'city', 'pricing_tier', 'approval_status', 'created_at'
+        ]) &&
+        isValidId(data.account_uid) &&
+        data.owner_uid is string && data.owner_uid.size() >= 1 && data.owner_uid.size() <= 128 &&
+        data.business_name is string && data.business_name.size() <= 140 &&
+        data.customer_type is string && data.customer_type.size() <= 40 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.pricing_tier is string && data.pricing_tier.size() <= 32 &&
+        data.approval_status in ['pending', 'approved', 'rejected', 'suspended'] &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMotorPartsOrder(data) {
+      return data.keys().hasAll([
+          'order_number', 'buyer_uid', 'delivery_city', 'total_etb',
+          'order_status', 'payment_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'order_number', 'buyer_uid', 'delivery_city', 'total_etb',
+          'order_status', 'payment_status', 'created_at'
+        ]) &&
+        isValidId(data.order_number) &&
+        data.buyer_uid is string && data.buyer_uid.size() >= 1 && data.buyer_uid.size() <= 128 &&
+        data.delivery_city is string && data.delivery_city.size() <= 80 &&
+        data.total_etb is number && data.total_etb >= 0 &&
+        data.order_status is string && data.order_status.size() <= 40 &&
+        data.payment_status is string && data.payment_status.size() <= 40 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMotorPartsPurchaseOrder(data) {
+      return data.keys().hasAll([
+          'po_uid', 'supplier_uid', 'total_units', 'total_landed_etb',
+          'approval_status', 'receipt_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'po_uid', 'supplier_uid', 'total_units', 'total_landed_etb',
+          'approval_status', 'receipt_status', 'created_at'
+        ]) &&
+        isValidId(data.po_uid) &&
+        isValidId(data.supplier_uid) &&
+        data.total_units is number && data.total_units >= 0 &&
+        data.total_landed_etb is number && data.total_landed_etb >= 0 &&
+        data.approval_status is string && data.approval_status.size() <= 48 &&
+        data.receipt_status is string && data.receipt_status.size() <= 48 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMotorPartsStockMovement(data) {
+      return data.keys().hasAll([
+          'movement_uid', 'product_sku', 'movement_type', 'qty_delta',
+          'stock_after', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'movement_uid', 'product_sku', 'movement_type', 'qty_delta',
+          'stock_after', 'created_at'
+        ]) &&
+        isValidId(data.movement_uid) &&
+        isValidId(data.product_sku) &&
+        data.movement_type is string && data.movement_type.size() <= 48 &&
+        data.qty_delta is number &&
+        data.stock_after is number && data.stock_after >= 0 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMotorPartsAgentJob(data) {
+      return data.keys().hasAll([
+          'job_uid', 'cadence', 'agent_key', 'status', 'db_writes', 'started_at'
+        ]) &&
+        data.keys().hasOnly([
+          'job_uid', 'cadence', 'agent_key', 'status', 'db_writes', 'started_at'
+        ]) &&
+        isValidId(data.job_uid) &&
+        data.cadence is string && data.cadence.size() <= 48 &&
+        data.agent_key is string && data.agent_key.size() <= 48 &&
+        data.status in ['running', 'completed', 'failed'] &&
+        data.db_writes is number && data.db_writes >= 0 &&
+        data.started_at is string && data.started_at.size() <= 64;
+    }
+
+    match /motor_parts_products/{sku} {
+      allow get: if isValidId(sku) && (existing().status == 'active' || isAdmin());
+      allow list: if resource.data.status == 'active' || isAdmin();
+      allow create, update: if isValidId(sku) && isAdmin() && isValidMotorPartsProduct(incoming()) && incoming().sku == sku;
+      allow delete: if isValidId(sku) && isAdmin();
+    }
+
+    match /motor_parts_suppliers/{supplierUid} {
+      allow get: if isValidId(supplierUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(supplierUid) && isAdmin() && isValidMotorPartsSupplier(incoming()) && incoming().supplier_uid == supplierUid;
+      allow delete: if isValidId(supplierUid) && isAdmin();
+    }
+
+    match /motor_parts_wholesale_accounts/{accountUid} {
+      allow get: if isValidId(accountUid) && (isOwner(existing().owner_uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.owner_uid == request.auth.uid);
+      allow create: if isValidId(accountUid) && isVerifiedUser() && (isAdmin() || (incoming().owner_uid == request.auth.uid && incoming().approval_status == 'pending')) && isValidMotorPartsWholesaleAccount(incoming()) && incoming().account_uid == accountUid;
+      allow update: if isValidId(accountUid) && isVerifiedUser() && (isAdmin() || (isOwner(existing().owner_uid) && incoming().owner_uid == existing().owner_uid && incoming().approval_status == existing().approval_status && incoming().created_at == existing().created_at)) && isValidMotorPartsWholesaleAccount(incoming()) && incoming().account_uid == accountUid;
+      allow delete: if isValidId(accountUid) && isAdmin();
+    }
+
+    match /motor_parts_orders/{orderNumber} {
+      allow get: if isValidId(orderNumber) && (isOwner(existing().buyer_uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.buyer_uid == request.auth.uid);
+      allow create, update: if isValidId(orderNumber) && isAdmin() && isValidMotorPartsOrder(incoming()) && incoming().order_number == orderNumber;
+      allow delete: if isValidId(orderNumber) && isAdmin();
+    }
+
+    match /motor_parts_purchase_orders/{poUid} {
+      allow get: if isValidId(poUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(poUid) && isAdmin() && isValidMotorPartsPurchaseOrder(incoming()) && incoming().po_uid == poUid;
+      allow delete: if isValidId(poUid) && isAdmin();
+    }
+
+    match /motor_parts_stock_movements/{movementUid} {
+      allow get: if isValidId(movementUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(movementUid) && isAdmin() && isValidMotorPartsStockMovement(incoming()) && incoming().movement_uid == movementUid;
+      allow delete: if isValidId(movementUid) && isAdmin();
+    }
+
+    match /motor_parts_agent_jobs/{jobUid} {
+      allow get: if isValidId(jobUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(jobUid) && isAdmin() && isValidMotorPartsAgentJob(incoming()) && incoming().job_uid == jobUid;
+      allow delete: if isValidId(jobUid) && isAdmin();
+    }
   }
 }

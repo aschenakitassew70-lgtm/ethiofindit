@@ -40,6 +40,7 @@ import { EarnWalletIcon } from './EarnWithFinditPortal';
 import { GoldWalletRadarSvg } from './MoneyRadarIcon';
 import { MoneyBridge2070Orb } from './MoneyBridge2070Icon';
 import { ChatGptInventoryAgentIcon, MotorcyclesPartsGlowingIcon } from './MotorcyclesSupermarketIcons';
+import { ArbaMinchPartsIcon } from './ArbaMinchPartsIcons';
 
 interface SideBrowseDrawerProps {
   open: boolean;
@@ -566,6 +567,23 @@ export function SideBrowseDrawer({
                       </span>
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#2F8EFF] text-[#05080D] font-bold shrink-0">
                         SUPERMARKET
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('arba-minch-parts'))}
+                      className={`w-full px-5 min-h-[52px] flex items-center justify-between text-sm bg-[#0F291E] hover:bg-[#173D2D] text-[#FAF8F3] transition-colors text-left border-b border-[#C59B38]/30 ${
+                        activeTab === 'arba-minch-parts' ? 'ring-1 ring-[#C59B38] font-bold' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <ArbaMinchPartsIcon className="w-6 h-6 shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-extrabold text-white">MOTOR PARTS &amp; ACCESSORIES</span>
+                          <span className="block text-[10px] text-[#E2BC5B] truncate">
+                            {isAm ? 'አርባ ምንጭ · 50 ምድቦች · ጅምላና ችርቻሮ' : 'Arba Minch Hub · 50 Categories · Wholesale & Retail'}
+                          </span>
+                        </span>
                       </span>
                     </button>
                     <button

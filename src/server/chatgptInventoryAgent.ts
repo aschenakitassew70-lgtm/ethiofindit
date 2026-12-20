@@ -1233,8 +1233,8 @@ export function registerSupermarketAndInventoryAgentRoutes(
         `INSERT INTO products (
           sku, slug, title, title_am, description, description_am, category_slug,
           price_etb, stock, condition, origin_type, city, brand, seller_id, seller_name,
-          verified, featured, approval_status, image_url
-        ) VALUES (?, ?, ?, ?, ?, ?, 'automotive-motorcycle', ?, ?, 'new', 'local', ?, ?, ?, ?, ?, 0, 'approved', ?)`,
+          seller_verified, is_featured, approval_status, image_url
+        ) VALUES (?, ?, ?, ?, ?, ?, 'automotive-motorcycle', ?, ?, 'Brand New', 'local', ?, ?, ?, ?, ?, 0, 'approved', ?)`,
       )
       .run(
         sku,
