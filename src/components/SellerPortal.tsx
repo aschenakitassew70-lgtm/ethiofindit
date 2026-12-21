@@ -24,6 +24,7 @@ import type {
   CommissionRecord,
   CurrencyCode,
   EscrowHold,
+  LanguageCode,
   LeadBillingAccount,
   LeadCreditPurchase,
   ListingPromotion,
@@ -44,6 +45,7 @@ import type {
 } from '../types/marketplace';
 import type { PolicyTab } from './PolicyModal';
 import { SellerOnboardingPage } from './SellerOnboardingPage';
+import { BulkImportModal } from './BulkImportModal';
 
 interface SellerDashboardMetrics {
   totalListings: number;
@@ -73,6 +75,7 @@ interface SellerPortalProps {
   onCatalogChanged: () => void;
   onOpenPolicy: (tab: PolicyTab) => void;
   onNotify: (msg: string) => void;
+  language?: LanguageCode;
 }
 
 export function SellerPortal({
@@ -89,6 +92,7 @@ export function SellerPortal({
   onCatalogChanged,
   onOpenPolicy,
   onNotify,
+  language = 'en',
 }: SellerPortalProps) {
   const [subTab, setSubTab] = useState<
     'overview' | 'products' | 'promotions' | 'wallet' | 'analytics' | 'orders' | 'inquiries' | 'commissions'
@@ -244,6 +248,7 @@ export function SellerPortal({
   const [trackingNotes, setTrackingNotes] = useState<Record<number, string>>({});
   const [billingRef, setBillingRef] = useState('');
   const [billingEvidence, setBillingEvidence] = useState('');
+  const [bulkImportModalOpen, setBulkImportModalOpen] = useState(false);
   const [historyModalProduct, setHistoryModalProduct] = useState<Product | null>(null);
   const [inventoryHistory, setInventoryHistory] = useState<
     Array<{
@@ -1681,19 +1686,28 @@ export function SellerPortal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Upload className="w-4 h-4 text-[#121A15]" />
-                <h3 className="font-display text-base font-semibold">Bulk Product Upload (Pro &amp; Business Tier)</h3>
+                <h3 className="font-display text-base font-semibold">Bulk Product Upload (CSV / JSON)</h3>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setBulkText(
-                    'title,category_slug,price_etb,stock,description,listing_type\nAddis Bluetooth Speaker Mini,electronics-gadgets,3200,15,Portable speaker with 12h battery,retail'
-                  )
-                }
-                className="underline text-[#121A15] font-medium"
-              >
-                Load Sample CSV
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkImportModalOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F291E] text-[#FAF8F3] text-xs font-semibold hover:opacity-90"
+                >
+                  Open Bulk Import Wizard
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBulkText(
+                      'title,category_slug,price_etb,stock,description,listing_type\nAddis Bluetooth Speaker Mini,electronics-gadgets,3200,15,Portable speaker with 12h battery,retail'
+                    )
+                  }
+                  className="underline text-[#121A15] font-medium"
+                >
+                  Load Sample CSV
+                </button>
+              </div>
             </div>
             <p className="text-[#616B64]">
               Paste CSV (with header row: <code className="font-mono">title,category_slug,price_etb,stock,description</code>) or a JSON array of up to 50 items.
@@ -2857,6 +2871,18 @@ export function SellerPortal({
           </div>
         </div>
       )}
+      <BulkImportModal
+        open={bulkImportModalOpen}
+        onClose={() => setBulkImportModalOpen(false)}
+        user={user}
+        categories={categories}
+        language={language}
+        onImported={() => {
+          loadDashboard();
+          onCatalogChanged();
+        }}
+        onNotify={onNotify}
+      />
     </section>
   );
 }

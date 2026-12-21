@@ -255,7 +255,7 @@ export function LiveDiscoveryControl({ authToken, onNotify }: LiveDiscoveryContr
               <option value="all">All 11 Categories</option>
               {overview.departmentBreakdown.map((d) => (
                 <option key={d.department_slug} value={d.department_slug}>
-                  {d.department_name} ({d.approved_count}/10)
+                  {d.department_name} ({d.approved_count} live)
                 </option>
               ))}
             </select>
@@ -339,7 +339,7 @@ export function LiveDiscoveryControl({ authToken, onNotify }: LiveDiscoveryContr
       <div className="bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-[#121A15] dark:text-white">
-            11-Category Discovery Coverage (Target: 10 Verified / Category)
+            Category Discovery Coverage (Live Database Counts)
           </h3>
           {m.pendingApprovals > 0 && (
             <button
@@ -348,7 +348,7 @@ export function LiveDiscoveryControl({ authToken, onNotify }: LiveDiscoveryContr
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" />
-              <span>Approve Verified Batch (Up to 10/Cat)</span>
+              <span>Approve Verified Batch</span>
             </button>
           )}
         </div>
@@ -362,7 +362,7 @@ export function LiveDiscoveryControl({ authToken, onNotify }: LiveDiscoveryContr
               <div className="min-w-0">
                 <div className="text-xs font-bold text-[#121A15] dark:text-white truncate">{dept.department_name}</div>
                 <div className="text-[10px] text-[#5C665F] dark:text-[#98A69D] font-mono tabular-nums">
-                  Live: {dept.approved_count}/10 · Queue: {dept.pending_count}
+                  Live: {dept.approved_count} · Queue: {dept.pending_count}
                 </div>
               </div>
               <button

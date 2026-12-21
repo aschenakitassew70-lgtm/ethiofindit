@@ -1,4 +1,12 @@
 import type { CurrencyCode, LanguageCode, Product } from '../types/marketplace';
+export {
+  ETHIOPIAN_DISCOVERY_CITIES,
+  formatConditionLabel,
+  formatLibreStatusLabel,
+  getMarketplaceDict,
+  isMotorCategorySlug,
+  MARKETPLACE_DICT,
+} from './marketplaceI18n';
 
 export const ADMIN_PHONE_LOCAL = '0716904480';
 export const TELEBIRR_PAYMENT_PHONE = '0900094852';

@@ -1,8 +1,13 @@
 import { Award, CheckCircle2, ImagePlus, MapPin, Phone, Plus, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ADMIN_PHONE_LOCAL, getSafeImageUrl, TELEBIRR_PAYMENT_PHONE } from '../lib/i18n';
-import { createCloudListing } from '../services/firestoreMarketplace';
+import { formatFileSizeKb } from '../lib/imageCompression';
+import { ETHIOPIAN_DISCOVERY_CITIES, isMotorCategorySlug } from '../lib/marketplaceI18n';
+import { getSupabaseConfigError, isSupabaseConfigured, type ListingConditionCode, type LibreStatusCode } from '../lib/supabase';
+import { createSupabaseListing, uploadListingImageToSupabase } from '../services/supabaseMarketplace';
 import type { Category, CurrencyCode, MarketplaceUser } from '../types/marketplace';
+import { generateSnapToSellDraft } from './NextGenMarketplaceFeatures';
+import { Camera, Mic, Square, Users } from 'lucide-react';
 
 interface PostListingModalProps {
   open: boolean;
@@ -43,9 +48,32 @@ export function PostListingModal({
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadStatusNote, setUploadStatusNote] = useState('');
   const [promoteFeatured, setPromoteFeatured] = useState(false);
   const [featuredRef, setFeaturedRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Structured attributes (Motors & General Goods/Electronics)
+  const [cityName, setCityName] = useState(user?.city || 'Addis Ababa');
+  const [subCity, setSubCity] = useState('');
+  const [telegramHandle, setTelegramHandle] = useState('');
+  const [condition, setCondition] = useState<ListingConditionCode>('new');
+  const [warrantyStatus, setWarrantyStatus] = useState('');
+  const [motorMake, setMotorMake] = useState('');
+  const [motorModel, setMotorModel] = useState('');
+  const [motorYear, setMotorYear] = useState('');
+  const [mileageKm, setMileageKm] = useState('');
+  const [transmission, setTransmission] = useState('Manual');
+  const [fuelType, setFuelType] = useState('Petrol');
+  const [plateCode, setPlateCode] = useState('');
+  const [liveProofStampedAt, setLiveProofStampedAt] = useState('');
+  const [minOfferEtb, setMinOfferEtb] = useState('');
+  const [groupDealTarget, setGroupDealTarget] = useState('3');
+  const [groupDealDiscountPct, setGroupDealDiscountPct] = useState('');
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
+  const [voiceRecorderRef, setVoiceRecorderRef] = useState<MediaRecorder | null>(null);
+  const [lastPhotoName, setLastPhotoName] = useState('');
+  const [libreStatus, setLibreStatus] = useState<LibreStatusCode>('clean');
 
   useEffect(() => {
     if (user?.phone) setWhatsappPhone(user.phone);
@@ -59,43 +87,31 @@ export function PostListingModal({
 
   if (!open) return null;
 
-  const canPublish =
-    user &&
-    authToken &&
-    (user.role === 'admin' ||
-      (user.role === 'seller' && user.seller_profile?.application_status === 'approved'));
+  const canPublish = Boolean(user && (isSupabaseConfigured || authToken));
 
   async function handleUploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
-    if (!files.length || !authToken) return;
+    if (!files.length) return;
+    if (!isSupabaseConfigured) {
+      onNotify(getSupabaseConfigError());
+      e.target.value = '';
+      return;
+    }
     setUploading(true);
+    setUploadStatusNote('Compressing photos for fast 3G/4G upload...');
     try {
-      for (const file of files.slice(0, 5)) {
-        if (file.size > 2.4 * 1024 * 1024) {
-          onNotify(`${file.name} exceeds 2.4MB limit.`);
-          continue;
-        }
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => reject(new Error('File read error'));
-          reader.readAsDataURL(file);
-        });
-        const res = await fetch('/api/uploads/image', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ dataUrl, filename: file.name }),
-        });
-        const d = await res.json();
-        if (res.ok && d.url) {
-          setImageUrls((prev) => [...prev, d.url]);
-        } else {
-          onNotify(d.error || `Failed uploading ${file.name}`);
+      let lastNote = '';
+      for (const file of files.slice(0, 6)) {
+        try {
+          const uploaded = await uploadListingImageToSupabase(file);
+          setImageUrls((prev) => [...prev, uploaded.publicUrl]);
+          lastNote = `${uploaded.file.name}: ${formatFileSizeKb(uploaded.originalBytes)} → ${formatFileSizeKb(uploaded.compressedBytes)} (-${uploaded.savedPct}%)`;
+          setUploadStatusNote(lastNote);
+        } catch (err) {
+          onNotify(err instanceof Error ? err.message : `Failed uploading ${file.name}`);
         }
       }
+      if (lastNote) onNotify(`Photo compressed & uploaded (${lastNote})`);
     } finally {
       setUploading(false);
       e.target.value = '';
@@ -147,69 +163,60 @@ export function PostListingModal({
     if (!canPublish) return;
     const numericPrice = Number(priceAmount);
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-      onNotify('Enter an upfront price greater than 0 (no "Call for Price" listings allowed).');
+      onNotify('Enter an upfront price greater than 0.');
       return;
     }
-    if (promoteFeatured && user?.role !== 'admin' && !/^[a-zA-Z0-9_-]{6,64}$/.test(featuredRef.trim())) {
-      onNotify(`Enter a valid Telebirr / CBE reference (min 6 chars, Telebirr ${TELEBIRR_PAYMENT_PHONE}) to request Featured placement.`);
+    if (!isSupabaseConfigured) {
+      onNotify(getSupabaseConfigError());
       return;
     }
+    const isMotor = isMotorCategorySlug(categorySlug);
+    const priceEtb = priceCurrency === 'USD' ? Math.round(numericPrice * 125) : numericPrice;
+
     setSubmitting(true);
     try {
-      const res = await fetch('/api/products', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      await createSupabaseListing({
+        title,
+        titleAm,
+        categorySlug,
+        description,
+        descriptionAm,
+        priceEtb,
+        stock: 1,
+        condition,
+        city: cityName || location || 'Addis Ababa',
+        subCity,
+        originType,
+        listingType: isMotor || categorySlug === 'real-estate' ? 'classified' : 'retail',
+        sellerPhone: whatsappPhone,
+        telegramHandle,
+        images: imageUrls,
+        attributes: {
+          ...(isMotor
+            ? {
+                make: motorMake,
+                model: motorModel,
+                year: motorYear ? Number(motorYear) : '',
+                mileage_km: mileageKm ? Number(mileageKm) : '',
+                transmission,
+                fuel_type: fuelType,
+                plate_code: plateCode,
+                libre_status: libreStatus,
+              }
+            : {
+                warranty_status: warrantyStatus,
+              }),
+          ...(liveProofStampedAt ? { live_proof_stamped_at: liveProofStampedAt } : {}),
+          ...(minOfferEtb ? { min_offer_etb: Number(minOfferEtb) } : {}),
+          ...(groupDealDiscountPct
+            ? {
+                group_deal_target: Math.max(2, Number(groupDealTarget) || 3),
+                group_deal_discount_pct: Number(groupDealDiscountPct),
+              }
+            : {}),
+          ...(voiceNoteUrl ? { voice_note_attached: 'yes' } : {}),
         },
-        body: JSON.stringify({
-          title,
-          title_am: titleAm,
-          category_slug: categorySlug,
-          price_currency: priceCurrency,
-          price_etb: Number(priceAmount),
-          city: location,
-          origin_type: originType,
-          seller_phone: whatsappPhone,
-          images: imageUrls,
-          image_url: imageUrls[0] || '',
-          description,
-          description_am: descriptionAm,
-          is_featured: promoteFeatured,
-          promotion_reference: featuredRef.trim(),
-          listing_type: ['vehicles', 'real-estate', 'local-services'].includes(categorySlug)
-            ? 'classified'
-            : 'retail',
-        }),
       });
-      const d = await res.json();
-      if (!res.ok) {
-        onNotify(d.error || 'Could not submit listing.');
-        return;
-      }
-
-      // Sync directly to permanent Cloud Firestore so all devices see the listing
-      try {
-        await createCloudListing({
-          id: d.productId || d.product?.id,
-          title,
-          title_am: titleAm,
-          category_slug: categorySlug,
-          price_etb: Number(priceAmount),
-          city: location,
-          origin_type: originType,
-          seller_phone: whatsappPhone,
-          images: imageUrls,
-          image_url: imageUrls[0] || '',
-          description,
-          description_am: descriptionAm,
-          seller_id: user?.id,
-          seller_name: user?.seller_profile?.business_name || user?.name || 'Verified Seller',
-          listing_type: ['vehicles', 'real-estate', 'local-services'].includes(categorySlug) ? 'classified' : 'retail',
-        });
-      } catch (cloudErr) {
-        console.warn('Firestore cloud sync notice:', cloudErr);
-      }
 
       setTitle('');
       setTitleAm('');
@@ -217,17 +224,20 @@ export function PostListingModal({
       setDescription('');
       setDescriptionAm('');
       setImageUrls([]);
+      setUploadStatusNote('');
       setPromoteFeatured(false);
       setFeaturedRef('');
+      setMotorMake('');
+      setMotorModel('');
+      setMotorYear('');
+      setMileageKm('');
+      setPlateCode('');
+      setWarrantyStatus('');
       onListingCreated();
       onClose();
-      onNotify(
-        d.approvalStatus === 'approved'
-          ? 'Listing published live on FINDIT ETHIO.'
-          : promoteFeatured
-            ? 'Listing & Featured promotion request submitted for Admin approval.'
-            : 'Listing submitted to Admin approval queue.'
-      );
+      onNotify('Listing published live to Supabase cloud database!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not publish listing.');
     } finally {
       setSubmitting(false);
     }
@@ -461,16 +471,97 @@ export function PostListingModal({
                 </div>
               </div>
 
-              {/* Photo Upload */}
+              {/* Structured City, Condition & Category-Specific Attributes */}
+              <div className="p-3.5 rounded-xl bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#E4E6DF] dark:border-[#24322A] space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0F291E] dark:text-[#E2BC5B]">
+                  {isMotorCategorySlug(categorySlug)
+                    ? 'Vehicle / Motor Specifications'
+                    : 'Condition, Warranty & Location Details'}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <select
+                    aria-label="City"
+                    value={cityName}
+                    onChange={(e) => setCityName(e.target.value)}
+                    className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                  >
+                    {ETHIOPIAN_DISCOVERY_CITIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  <input
+                    value={subCity}
+                    onChange={(e) => setSubCity(e.target.value)}
+                    placeholder="Sub-city / Woreda (e.g. Bole)"
+                    className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                  />
+                  <select
+                    aria-label="Condition"
+                    value={condition}
+                    onChange={(e) => setCondition(e.target.value as ListingConditionCode)}
+                    className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                  >
+                    <option value="new">Brand New</option>
+                    <option value="locally_used">Locally Used</option>
+                    <option value="foreign_used">Foreign Used</option>
+                  </select>
+                </div>
+
+                {isMotorCategorySlug(categorySlug) ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <input value={motorMake} onChange={(e) => setMotorMake(e.target.value)} placeholder="Make (Bajaj/Toyota)" className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg" />
+                    <input value={motorModel} onChange={(e) => setMotorModel(e.target.value)} placeholder="Model (BM150)" className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg" />
+                    <input type="number" value={motorYear} onChange={(e) => setMotorYear(e.target.value)} placeholder="Year (2024)" className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg" />
+                    <input type="number" value={mileageKm} onChange={(e) => setMileageKm(e.target.value)} placeholder="Mileage (km)" className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg" />
+                    <select aria-label="Transmission" value={transmission} onChange={(e) => setTransmission(e.target.value)} className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg">
+                      <option value="Manual">Manual</option>
+                      <option value="Automatic">Automatic</option>
+                      <option value="CVT">CVT</option>
+                    </select>
+                    <select aria-label="Fuel type" value={fuelType} onChange={(e) => setFuelType(e.target.value)} className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg">
+                      <option value="Petrol">Petrol</option>
+                      <option value="Diesel">Diesel</option>
+                      <option value="Electric">Electric</option>
+                      <option value="Hybrid">Hybrid</option>
+                    </select>
+                    <input value={plateCode} onChange={(e) => setPlateCode(e.target.value)} placeholder="Plate Code (Code 3)" className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg" />
+                    <select aria-label="Libre status" value={libreStatus} onChange={(e) => setLibreStatus(e.target.value as LibreStatusCode)} className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg">
+                      <option value="clean">Libre: Clean</option>
+                      <option value="in-progress">Libre: In Progress</option>
+                      <option value="pending">Libre: Pending</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5">
+                    <input value={warrantyStatus} onChange={(e) => setWarrantyStatus(e.target.value)} placeholder="Warranty Status (e.g. 6 Months Shop Warranty)" className="px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg" />
+                  </div>
+                )}
+
+                <input
+                  value={telegramHandle}
+                  onChange={(e) => setTelegramHandle(e.target.value)}
+                  placeholder="Telegram @handle for direct buyer chat (optional)"
+                  className="w-full px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                />
+              </div>
+
+              {/* Photo Upload (3G/4G Compressed to Supabase Storage) */}
               <div className="space-y-2 p-3.5 bg-[#F7F7F4] dark:bg-[#0D1310] border border-[#E4E6DF] dark:border-[#24322A] rounded-xl">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-[#121A15] dark:text-white inline-flex items-center gap-1.5">
-                    <ImagePlus className="w-4 h-4" />
-                    Product Photos (Unique to this listing)
-                  </span>
+                  <div>
+                    <span className="font-medium text-[#121A15] dark:text-white inline-flex items-center gap-1.5">
+                      <ImagePlus className="w-4 h-4" />
+                      Product Photos (Auto-compressed for 3G/4G)
+                    </span>
+                    {uploadStatusNote && (
+                      <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5">
+                        {uploadStatusNote}
+                      </p>
+                    )}
+                  </div>
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-[#1A241E] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg cursor-pointer hover:bg-[#EFF1EA] dark:hover:bg-[#24322A] font-medium text-[#121A15] dark:text-white">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>{uploading ? 'Uploading...' : 'Upload Files'}</span>
+                    <span>{uploading ? 'Compressing & Uploading...' : 'Upload Photos'}</span>
                     <input type="file" accept="image/*" multiple onChange={handleUploadFiles} className="hidden" />
                   </label>
                 </div>
@@ -506,6 +597,126 @@ export function PostListingModal({
                     ))}
                   </div>
                 )}
+
+                {/* Next-Gen Seller Power Bar: AI Snap-to-Sell, Live Proof-of-Life, 10s Voice Note, Group-Buy & Hidden Min Offer */}
+                <div className="pt-2 border-t border-[#E4E6DF] dark:border-[#24322A] space-y-2.5">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const draft = generateSnapToSellDraft(
+                          categorySlug,
+                          lastPhotoName || title || categorySlug,
+                          cityName || 'Addis Ababa'
+                        );
+                        if (!title) setTitle(draft.title);
+                        if (!description) setDescription(draft.description);
+                        if (!priceAmount) setPriceAmount(draft.suggestedPriceEtb);
+                        onNotify(draft.note);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] text-[11px] font-bold cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>AI Auto-Fill from Photo</span>
+                    </button>
+
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{liveProofStampedAt ? `Verified ${liveProofStampedAt.slice(0, 10)}` : 'Live Proof-of-Life Shot'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setLastPhotoName(f.name);
+                          setLiveProofStampedAt(new Date().toISOString());
+                          handleUploadFiles(e);
+                          onNotify('Live Proof-of-Life timestamp attached to listing!');
+                        }}
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (recordingVoice && voiceRecorderRef) {
+                          voiceRecorderRef.stop();
+                          setRecordingVoice(false);
+                          return;
+                        }
+                        try {
+                          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                          const rec = new MediaRecorder(stream);
+                          const chunks: BlobPart[] = [];
+                          rec.ondataavailable = (ev) => chunks.push(ev.data);
+                          rec.onstop = () => {
+                            stream.getTracks().forEach((t) => t.stop());
+                            const blob = new Blob(chunks, { type: 'audio/webm' });
+                            setVoiceNoteUrl(URL.createObjectURL(blob));
+                            onNotify('10s voice note recorded!');
+                          };
+                          rec.start();
+                          setVoiceRecorderRef(rec);
+                          setRecordingVoice(true);
+                          setTimeout(() => {
+                            if (rec.state === 'recording') {
+                              rec.stop();
+                              setRecordingVoice(false);
+                            }
+                          }, 10000);
+                        } catch {
+                          onNotify('Microphone permission unavailable in this browser.');
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        recordingVoice
+                          ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
+                          : 'bg-white dark:bg-[#1A241E] border-[#DCE0D5] dark:border-[#24322A] text-[#121A15] dark:text-white'
+                      }`}
+                    >
+                      {recordingVoice ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                      <span>{recordingVoice ? 'Stop (10s max)' : voiceNoteUrl ? 'Voice Note Ready' : 'Record 10s Audio'}</span>
+                    </button>
+                  </div>
+
+                  {voiceNoteUrl && (
+                    <audio controls src={voiceNoteUrl} className="w-full h-8" />
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      value={minOfferEtb}
+                      onChange={(e) => setMinOfferEtb(e.target.value)}
+                      placeholder="Hidden Min Offer ETB (Bargain Bot)"
+                      className="px-2.5 py-1.5 text-[11px] bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                    />
+                    <input
+                      type="number"
+                      min="2"
+                      value={groupDealTarget}
+                      onChange={(e) => setGroupDealTarget(e.target.value)}
+                      placeholder="Group-Buy Target (e.g. 3)"
+                      className="px-2.5 py-1.5 text-[11px] bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                    />
+                    <div className="relative flex items-center">
+                      <Users className="w-3.5 h-3.5 text-[#C59B38] absolute left-2 pointer-events-none" />
+                      <input
+                        type="number"
+                        min="0"
+                        max="35"
+                        value={groupDealDiscountPct}
+                        onChange={(e) => setGroupDealDiscountPct(e.target.value)}
+                        placeholder="Group Discount % (optional)"
+                        className="w-full pl-7 pr-2.5 py-1.5 text-[11px] bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#24322A] rounded-lg"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-2">

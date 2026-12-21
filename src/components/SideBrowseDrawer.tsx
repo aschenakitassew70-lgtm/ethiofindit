@@ -41,6 +41,8 @@ import { GoldWalletRadarSvg } from './MoneyRadarIcon';
 import { MoneyBridge2070Orb } from './MoneyBridge2070Icon';
 import { ChatGptInventoryAgentIcon, MotorcyclesPartsGlowingIcon } from './MotorcyclesSupermarketIcons';
 import { ArbaMinchPartsIcon } from './ArbaMinchPartsIcons';
+import { MoneyEngine2070Icon } from './MoneyEngine2070Icons';
+import { PaidTasksIcon } from './PaidTasksIcons';
 
 interface SideBrowseDrawerProps {
   open: boolean;
@@ -365,6 +367,50 @@ export function SideBrowseDrawer({
                     >
                       <span>{isAm ? 'FINDIT ETHIO መነሻ' : 'FINDIT ETHIO Home'}</span>
                       <Home className="w-5 h-5 shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('money-engine'))}
+                      className={`w-full px-5 min-h-[54px] flex items-center justify-between text-sm bg-[#05070A] hover:bg-[#0B1016] text-[#F2CA52] transition-colors text-left border-b border-[#D4AF37]/30 ${
+                        activeTab === 'money-engine' ? 'font-bold ring-1 ring-[#D4AF37]' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <MoneyEngine2070Icon className="w-6 h-6 shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-extrabold text-[#F2CA52]">
+                            FINDIT MONEY ENGINE 2070
+                          </span>
+                          <span className="block text-[10px] text-[#94A8B8] truncate">
+                            {isAm ? 'ዕድሎችን ያግኙ። ሰዎችን ያገናኙ። ገቢ ያመንጩ።' : 'Discover opportunities. Connect people. Generate revenue.'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#D4AF37] text-[#05070A] font-bold shrink-0">
+                        2070
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('paid-tasks'))}
+                      className={`w-full px-5 min-h-[50px] flex items-center justify-between text-sm bg-gradient-to-r from-[#07120e] to-[#0b1f17] hover:from-[#0b1d16] hover:to-[#102e22] transition-colors text-left ${
+                        activeTab === 'paid-tasks' ? 'font-bold ring-1 ring-emerald-400' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <PaidTasksIcon size={24} className="shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-extrabold text-emerald-300">
+                            PAID TASKS &amp; JOBS HUB
+                          </span>
+                          <span className="block text-[10px] text-[#94A8B8] truncate">
+                            {isAm ? 'እውነተኛ የስራ ድረ-ገጾች እና የኮሚሽን ስራዎች' : '12 real earning sites · Post tasks with small commission'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-400 text-[#05070A] font-bold shrink-0">
+                        LIVE
+                      </span>
                     </button>
                     <button
                       type="button"

@@ -2,6 +2,7 @@ import { Check, Handshake, MessageSquare, Send, Wifi, WifiOff, X } from 'lucide-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatMoney, getSafeImageUrl } from '../lib/i18n';
 import type { ChatMessage, ChatThread, CurrencyCode, MarketplaceUser, Product } from '../types/marketplace';
+import { SafeHandoverQrButton } from './NextGenMarketplaceFeatures';
 
 interface ChatDrawerProps {
   open: boolean;
@@ -421,6 +422,13 @@ export function ChatDrawer({
                           : `Buyer: ${activeThread.buyer_name}`}
                       </p>
                     </div>
+                    <SafeHandoverQrButton
+                      title={activeThread.product_title}
+                      sellerName={activeThread.seller_name}
+                      buyerName={activeThread.buyer_name}
+                      priceLabel={formatMoney(activeThread.product_price_etb, currency, rates)}
+                      onNotify={onNotify}
+                    />
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAFAF8] dark:bg-[#0D1310]">

@@ -50,6 +50,26 @@ import type {
   Review,
 } from '../types/marketplace';
 import { ItemsDesignAgentCorner, svgToSafeDataUri } from './ItemsDesignAgentCorner';
+import { ListingContactActions } from './ListingContactActions';
+import { WishlistHeartButton } from './SmartDiscoveryEnhancements';
+import {
+  AtAGlanceSummary,
+  CompareSimilarTable,
+  ListingShareTools,
+  PhotoZoomLightbox,
+  RatingBreakdownAndQA,
+  StickyMobileActionBar,
+  TrustAndFreshnessStrip,
+} from './ProductSmartEnhancements';
+import {
+  FairDealPriceRadar,
+  GroupBuyUnlockBar,
+  LiveProofOfLifeBadge,
+  ScamAndDuplicateShield,
+  slugifySeller,
+} from './NextGenMarketplaceFeatures';
+import { OmnichannelSyncHub, SmartEscrowTracker } from './AutonomousCommerceModules';
+import { recordRecentlyViewed } from '../lib/smartMarketplaceStore';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -67,6 +87,8 @@ interface ProductDetailModalProps {
   onToggleWishlist?: (id: number) => void;
   onOpenEarnWithFindit?: () => void;
   onNotify: (msg: string) => void;
+  allProducts?: Product[];
+  onOpenSellerShop?: (sellerSlug: string) => void;
 }
 
 export function ProductDetailModal({
@@ -85,7 +107,10 @@ export function ProductDetailModal({
   onToggleWishlist,
   onOpenEarnWithFindit,
   onNotify,
+  allProducts = [],
+  onOpenSellerShop,
 }: ProductDetailModalProps) {
+  const [zoomOpen, setZoomOpen] = useState(false);
   const [qty, setQty] = useState(1);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [related, setRelated] = useState<Product[]>([]);
@@ -160,6 +185,8 @@ export function ProductDetailModal({
     setShowIntlOrder(false);
     setActivePhotoIndex(0);
     setImgFailed(false);
+    setZoomOpen(false);
+    recordRecentlyViewed(product);
     setDesignAssets(null);
     setDesignPreviewEnabled(false);
     setRfqQty(Math.max(5, product.moq || 5));
@@ -168,6 +195,21 @@ export function ProductDetailModal({
     setBundleData(null);
     setSellerStats(null);
     setPriceHistory([]);
+    // Dynamic SEO & link preview metadata for this listing view
+    try {
+      const safePreviewImg = getSafeImageUrl(product.image_url);
+      import('../lib/seo').then(({ applyDynamicSeo }) => {
+        applyDynamicSeo({
+          title: `${product.title} — ${Math.round(product.price_etb || 0).toLocaleString('en-US')} ETB | FINDIT ETHIO`,
+          description: `${product.city || 'Ethiopia'} · ${(product.description || product.title).slice(0, 130)}`,
+          path: `/?item=${encodeURIComponent(product.slug || String(product.id))}`,
+          image: safePreviewImg && /^https?:\/\//i.test(safePreviewImg) ? safePreviewImg : undefined,
+          type: 'product',
+        });
+      });
+    } catch {
+      // ignore
+    }
     fetch(`/api/products/${product.id}`)
       .then((r) => r.json())
       .then((data) => {
@@ -744,8 +786,10 @@ export function ProductDetailModal({
                       src={safeImg}
                       alt={product.title}
                       referrerPolicy="no-referrer"
+                      onClick={() => setZoomOpen(true)}
                       onError={() => setImgFailed(true)}
-                      className="w-full h-full object-cover"
+                      title="Click to zoom photo"
+                      className="w-full h-full object-cover cursor-zoom-in"
                     />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#0F291E] via-[#173D2D] to-[#0A1A13] text-[#FAF8F3] space-y-3">
@@ -867,9 +911,73 @@ export function ProductDetailModal({
                 )}
               </div>
 
-              <h2 className="font-display text-2xl font-bold text-[#161A18] dark:text-[#FAF8F3] leading-tight">
-                {displayTitle}
-              </h2>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="font-display text-2xl font-bold text-[#161A18] dark:text-[#FAF8F3] leading-tight">
+                  {displayTitle}
+                </h2>
+                <WishlistHeartButton product={product} language={language} onNotify={onNotify} size="md" showLabel />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <FairDealPriceRadar product={product} allProducts={allProducts} language={language} />
+                <LiveProofOfLifeBadge stampedAt={product.attributes?.live_proof_stamped_at} />
+                {onOpenSellerShop && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSellerShop(slugifySeller(product.seller_name))}
+                    className="px-2.5 py-0.5 rounded-full border border-[#C59B38]/60 text-[10px] font-bold text-[#0F291E] dark:text-[#E2BC5B] hover:bg-[#C59B38]/15 cursor-pointer"
+                  >
+                    Visit Shop →
+                  </button>
+                )}
+              </div>
+
+              <AtAGlanceSummary product={product} language={language} currency={currency} rates={rates} />
+
+              <ScamAndDuplicateShield product={product} allProducts={allProducts} language={language} />
+
+              <GroupBuyUnlockBar product={product} currency={currency} rates={rates} language={language} onNotify={onNotify} />
+
+              <ListingContactActions
+                phone={product.seller_phone}
+                telegramHandle={product.attributes?.telegram_handle}
+                listingTitle={product.title}
+                priceLabel={formatPriceOrCall(effectiveUnitPrice, currency, rates, language)}
+                language={language}
+              />
+
+              <TrustAndFreshnessStrip product={product} language={language} onNotify={onNotify} />
+
+              <ListingShareTools product={product} currency={currency} rates={rates} language={language} onNotify={onNotify} />
+
+              <OmnichannelSyncHub product={product} currency={currency} rates={rates} onNotify={onNotify} />
+
+              {/* Structured Category Attributes (Motors / Vehicles & General Goods / Electronics) */}
+              {product.attributes && Object.entries(product.attributes).some(([k, v]) => !['supabase_id', 'seller_uuid', 'telegram_handle'].includes(k) && v) && (
+                <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-[#FAF8F3] dark:bg-[#0D1310] border border-[#E3DDD0] dark:border-[#24342C] text-[11px]">
+                  {[
+                    ['make', 'Make'],
+                    ['model', 'Model'],
+                    ['year', 'Year'],
+                    ['mileage_km', 'Mileage (km)'],
+                    ['transmission', 'Transmission'],
+                    ['fuel_type', 'Fuel'],
+                    ['plate_code', 'Plate Code'],
+                    ['libre_status', 'Libre'],
+                    ['warranty_status', 'Warranty'],
+                    ['sub_city', 'Sub-City'],
+                  ]
+                    .filter(([key]) => Boolean(product.attributes?.[key]))
+                    .map(([key, label]) => (
+                      <div key={key}>
+                        <dt className="text-[#616B64] dark:text-[#98A69D] text-[10px] uppercase">{label}</dt>
+                        <dd className="font-semibold text-[#121A15] dark:text-white capitalize">
+                          {product.attributes?.[key]}
+                        </dd>
+                      </div>
+                    ))}
+                </dl>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#525D55] dark:text-[#A3B1A8]">
                 <span>
@@ -1844,8 +1952,41 @@ export function ProductDetailModal({
               </div>
             </div>
           )}
+          <SmartEscrowTracker />
+
+          <RatingBreakdownAndQA
+            product={product}
+            reviews={reviews}
+            language={language}
+            userName={user?.name}
+          />
+
+          <CompareSimilarTable
+            product={product}
+            allProducts={allProducts}
+            currency={currency}
+            rates={rates}
+            language={language}
+            onSelectProduct={onSelectRelated}
+          />
+
+          <StickyMobileActionBar
+            product={product}
+            language={language}
+            onOpenInquiry={() => {
+              if (onSmartBargain) onSmartBargain(product, qty);
+              else setShowInquiry(true);
+            }}
+          />
         </div>
       </div>
+
+      <PhotoZoomLightbox
+        imageUrl={safeImg}
+        alt={product.title}
+        open={zoomOpen}
+        onClose={() => setZoomOpen(false)}
+      />
     </div>
   );
 }

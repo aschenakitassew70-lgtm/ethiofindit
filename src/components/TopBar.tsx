@@ -1,10 +1,37 @@
-import { FolderOpen, Menu, Moon, Motorbike, Plus, Search, ShieldCheck, ShoppingBag, Sliders, Sparkles, Sun, User as UserIcon } from 'lucide-react';
+import {
+  Activity,
+  Banknote,
+  Briefcase,
+  ChevronDown,
+  ChevronUp,
+  Coins,
+  Compass,
+  FolderOpen,
+  Globe2,
+  Handshake,
+  Layers,
+  MapPin,
+  Menu,
+  Moon,
+  Motorbike,
+  PackageCheck,
+  Plus,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Sliders,
+  Sparkles,
+  Sun,
+  TrendingUp,
+  User as UserIcon,
+  Wallet,
+  Wrench,
+} from 'lucide-react';
+import { useState } from 'react';
 import { COPY } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
-import { EarnWalletIcon } from './EarnWithFinditPortal';
 import { MoneyRadarNavButton } from './MoneyRadarIcon';
-import { ChatGptInventoryAgentIcon, MotorcyclesPartsGlowingIcon } from './MotorcyclesSupermarketIcons';
-import { ArbaMinchPartsIcon } from './ArbaMinchPartsIcons';
+import { DataSaverToggle } from './NextGenMarketplaceFeatures';
 
 export type ActiveTab =
   | 'marketplace'
@@ -13,6 +40,8 @@ export type ActiveTab =
   | 'arba-minch-parts'
   | 'motorcycles-spare-parts'
   | 'inventory-manager'
+  | 'money-engine'
+  | 'paid-tasks'
   | 'motors'
   | 'cars'
   | 'real-estate'
@@ -50,7 +79,9 @@ export type ActiveTab =
   | 'money-bridge'
   | 'first-money'
   | 'deal-connector'
-  | 'global-brokers';
+  | 'global-brokers'
+  | 'growth-suite'
+  | 'seller-shop';
 
 interface TopBarProps {
   activeTab: ActiveTab;
@@ -88,19 +119,37 @@ export function BrandMark({ className = 'w-7 h-7' }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <rect width="36" height="36" rx="9" fill="#0F291E" />
-      <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" stroke="#C59B38" strokeOpacity="0.45" strokeWidth="1.5" />
-      <path d="M18 6.5L29.5 18L18 29.5L6.5 18L18 6.5Z" stroke="#C59B38" strokeWidth="1.6" />
-      <path
-        d="M18 11.2L24.8 18L18 24.8L11.2 18L18 11.2Z"
-        fill="#FAF8F3"
-        fillOpacity="0.14"
-        stroke="#FAF8F3"
-        strokeWidth="1.2"
+      <rect width="36" height="36" rx="8" fill="#0F291E" />
+      <rect
+        x="0.75"
+        y="0.75"
+        width="34.5"
+        height="34.5"
+        rx="7.25"
+        stroke="#C5A059"
+        strokeOpacity="0.45"
+        strokeWidth="1"
       />
-      <circle cx="18" cy="18" r="2.6" fill="#C59B38" />
+      <path d="M18 7L29 18L18 29L7 18L18 7Z" stroke="#C5A059" strokeWidth="1.25" />
+      <path
+        d="M18 11.75L24.25 18L18 24.25L11.75 18L18 11.75Z"
+        stroke="#F7F4EE"
+        strokeOpacity="0.82"
+        strokeWidth="1"
+      />
+      <circle cx="18" cy="18" r="2.2" fill="#C5A059" />
     </svg>
   );
+}
+
+interface RibbonEntry {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent?: 'champagne' | 'turquoise';
+  active?: boolean;
+  onClick: () => void;
+  title?: string;
 }
 
 export function TopBar({
@@ -129,361 +178,345 @@ export function TopBar({
 }: TopBarProps) {
   const t = COPY[language];
   const isAm = language === 'am';
+  const [ribbonExpanded, setRibbonExpanded] = useState(false);
 
   const isOwner = user?.role === 'admin';
   const primaryNav: Array<{ id: ActiveTab; label: string }> = [
     { id: 'marketplace', label: isAm ? 'ገበያ' : 'Marketplace' },
     { id: 'categories', label: isAm ? 'ምድቦች' : 'Categories' },
-    { id: 'findit-ai', label: isAm ? 'Findit AI' : 'Findit AI' },
+    { id: 'findit-ai', label: 'Findit AI' },
     { id: 'wholesale', label: t.navWholesale },
     { id: 'sell', label: isAm ? 'ሽያጭ' : 'Sell' },
-    ...(isOwner ? [{ id: 'owner' as ActiveTab, label: isAm ? 'የባለቤት ማዕከል' : 'Owner Control Center' }] : []),
+    ...(isOwner ? [{ id: 'owner' as ActiveTab, label: isAm ? 'ባለቤት' : 'Owner' }] : []),
   ];
 
   const isHidden = (iconId: string) => uiMode === 'compact' || hiddenIconIds.includes(iconId);
 
+  // Unified, architecturally curated feature ribbon — ALL existing destinations preserved
+  const mobilityAndCommerce: RibbonEntry[] = [
+    {
+      id: 'motor-exchange',
+      label: isAm ? 'ሞተር ኤክስቼንጅ' : 'Motor Exchange',
+      icon: Motorbike,
+      accent: 'champagne',
+      active: activeTab === 'motor-exchange',
+      onClick: () => onTabChange('motor-exchange'),
+      title: 'FINDIT Motor Exchange 2070',
+    },
+    {
+      id: 'motorcycles-spare-parts',
+      label: isAm ? 'ሞተርና መለዋወጫ' : 'Motorcycles & Parts',
+      icon: Wrench,
+      accent: 'turquoise',
+      active: activeTab === 'motorcycles-spare-parts',
+      onClick: () => onTabChange('motorcycles-spare-parts'),
+      title: 'Motorcycles & Spare Parts Supermarket',
+    },
+    {
+      id: 'arba-minch-parts',
+      label: isAm ? 'አርባ ምንጭ' : 'Arba Minch',
+      icon: MapPin,
+      accent: 'champagne',
+      active: activeTab === 'arba-minch-parts',
+      onClick: () => onTabChange('arba-minch-parts'),
+      title: 'Arba Minch Motor Parts & Accessories',
+    },
+    {
+      id: 'inventory-manager',
+      label: isAm ? 'ኢንቨንቶሪ ወኪል' : 'Inventory Agent',
+      icon: PackageCheck,
+      accent: 'turquoise',
+      active: activeTab === 'inventory-manager',
+      onClick: () => onTabChange('inventory-manager'),
+      title: 'Findit Inventory Manager',
+    },
+    {
+      id: 'arbaminch-addis',
+      label: isAm ? 'አርባምንጭ · አዲስ' : 'Addis Corridor',
+      icon: Compass,
+      accent: 'champagne',
+      active: activeTab === 'arbaminch-addis',
+      onClick: () => onTabChange('arbaminch-addis'),
+    },
+    {
+      id: 'global-hub',
+      label: isAm ? 'ግሎባል ሀብ' : 'Global Hub',
+      icon: Globe2,
+      accent: 'turquoise',
+      active: activeTab === 'global-hub',
+      onClick: () => onTabChange('global-hub'),
+    },
+  ];
+
+  const intelligenceAndRevenue: RibbonEntry[] = [
+    ...(!isHidden('request-anything')
+      ? [
+          {
+            id: 'request-anything',
+            label: isAm ? 'AI ፈልግ' : 'AI Finder',
+            icon: Sparkles,
+            accent: 'champagne' as const,
+            active: activeTab === 'request-anything',
+            onClick: () => onTabChange('request-anything'),
+          },
+        ]
+      : []),
+    {
+      id: 'money-engine',
+      label: isAm ? 'ገቢ 2070' : 'Money Engine',
+      icon: TrendingUp,
+      accent: 'champagne',
+      active: activeTab === 'money-engine',
+      onClick: () => onTabChange('money-engine'),
+    },
+    {
+      id: 'paid-tasks',
+      label: isAm ? 'የሚከፈል ስራ' : 'Paid Tasks',
+      icon: Briefcase,
+      accent: 'turquoise',
+      active: activeTab === 'paid-tasks',
+      onClick: () => onTabChange('paid-tasks'),
+    },
+    {
+      id: 'growth-suite',
+      label: isAm ? 'እድገት 100' : 'Growth 100',
+      icon: Layers,
+      accent: 'champagne',
+      active: activeTab === 'growth-suite',
+      onClick: () => onTabChange('growth-suite'),
+    },
+    ...(onOpenAiOpportunity && !isHidden('findit-ai')
+      ? [
+          {
+            id: 'ai-opportunity',
+            label: isAm ? 'AI ዕድል' : 'AI Opportunity',
+            icon: Sparkles,
+            accent: 'turquoise' as const,
+            onClick: onOpenAiOpportunity,
+          },
+        ]
+      : []),
+    ...(!isHidden('first-money')
+      ? [
+          {
+            id: 'first-money',
+            label: isAm ? 'ፈርስት መኒ' : 'First Money',
+            icon: Banknote,
+            accent: 'champagne' as const,
+            active: activeTab === 'first-money',
+            onClick: () => onTabChange('first-money'),
+          },
+        ]
+      : []),
+    ...(!isHidden('deal-connector')
+      ? [
+          {
+            id: 'deal-connector',
+            label: isAm ? 'ዲል አገናኝ' : 'Deal Connector',
+            icon: Handshake,
+            accent: 'turquoise' as const,
+            active: activeTab === 'deal-connector',
+            onClick: () => onTabChange('deal-connector'),
+          },
+        ]
+      : []),
+    ...(!isHidden('global-brokers')
+      ? [
+          {
+            id: 'global-brokers',
+            label: isAm ? 'ግሎባል ደላሎች' : 'Global Brokers',
+            icon: Globe2,
+            accent: 'turquoise' as const,
+            active: activeTab === 'global-brokers',
+            onClick: () => onTabChange('global-brokers'),
+          },
+        ]
+      : []),
+    ...(!isHidden('money-bridge')
+      ? [
+          {
+            id: 'money-bridge',
+            label: 'Money Bridge',
+            icon: Coins,
+            accent: 'champagne' as const,
+            active: activeTab === 'money-bridge',
+            onClick: () => onTabChange('money-bridge'),
+          },
+        ]
+      : []),
+    ...(onOpenLiveEarning && !isHidden('live-earning')
+      ? [
+          {
+            id: 'live-earning',
+            label: isAm ? 'ቀጥታ ገቢ' : 'Live Earning',
+            icon: Activity,
+            accent: 'turquoise' as const,
+            onClick: onOpenLiveEarning,
+          },
+        ]
+      : []),
+    ...(onOpenFindit2070 && !isHidden('findit-2070')
+      ? [
+          {
+            id: 'findit-2070',
+            label: '2070',
+            icon: Compass,
+            accent: 'champagne' as const,
+            onClick: onOpenFindit2070,
+          },
+        ]
+      : []),
+    ...(!isHidden('findit-2100')
+      ? [
+          {
+            id: 'findit-2100',
+            label: 'Findit 2100',
+            icon: Sparkles,
+            accent: 'turquoise' as const,
+            active: activeTab === 'findit-2100',
+            onClick: () => onTabChange('findit-2100'),
+          },
+        ]
+      : []),
+  ];
+
+  const allRibbonEntries = [...mobilityAndCommerce, ...intelligenceAndRevenue];
+
+  const renderRibbonButton = (entry: RibbonEntry) => {
+    const Icon = entry.icon;
+    const isActive = Boolean(entry.active);
+    const iconColor = isActive
+      ? 'text-[#DFC48C]'
+      : entry.accent === 'turquoise'
+        ? 'text-[#6FB5AC]'
+        : 'text-[#C5A059]';
+
+    return (
+      <button
+        key={entry.id}
+        type="button"
+        onClick={() => {
+          entry.onClick();
+          setRibbonExpanded(false);
+        }}
+        title={entry.title || entry.label}
+        className={`relative inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-medium tracking-[0.015em] whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer group ${
+          isActive ? 'text-[#F7F4EE]' : 'text-[#C9D1CC] hover:text-[#F7F4EE]'
+        }`}
+      >
+        <Icon className={`w-3.5 h-3.5 stroke-[1.5] shrink-0 transition-colors ${iconColor}`} />
+        <span>{entry.label}</span>
+        <span
+          aria-hidden="true"
+          className={`absolute inset-x-2.5 bottom-0 h-[1.5px] transition-opacity duration-150 bg-[#C5A059] ${
+            isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-45'
+          }`}
+        />
+      </button>
+    );
+  };
+
   return (
-    <>
-      {/* Slim Utility Ribbon — All Signature Features Visible on Mobile & Desktop */}
-      <div className="bg-[#0A1D15] dark:bg-[#070E0B] text-[#E4DED2] text-[11px] border-b border-[#C59B38]/20">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 py-1.5 flex flex-col gap-1.5">
-          {/* Row 1 on mobile (left side on desktop): Quick Utility Controls */}
-          <div className="flex items-center justify-between gap-2">
-            <p className="hidden xl:block truncate font-medium tracking-wide text-[#D4CEC2] shrink-0 max-w-[340px]">
-              {isAm
-                ? 'አዲስ አበባ · አርባምንጭ · ሀዋሳ · ባህር ዳር — የተረጋገጠ ንግድ እና ዓለም አቀፍ ላኪ'
-                : 'Addis Ababa · Arba Minch · Hawassa · Bahir Dar — Verified Ethiopian & Global Trade'}
-            </p>
+    <div className="w-full">
+      {/* LAYER 1 — THE UTILITY STRIP */}
+      <div className="bg-[#0B100D] text-[#C5CCC7] border-b border-white/[0.06]">
+        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 h-8 flex items-center justify-between gap-3 text-[11px]">
+          <p className="hidden lg:block tracking-[0.04em] text-[#9BA49E] truncate whitespace-nowrap">
+            {isAm
+              ? 'FINDIT ETHIO — የወደፊት ግኝት · አዲስ አበባ · አርባ ምንጭ · ሀዋሳ'
+              : 'FINDIT ETHIO — The Future of Discovery · Addis Ababa · Arba Minch · Hawassa'}
+          </p>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={onToggleLanguage}
-                aria-label="Toggle Language EN / አማ"
-                className="font-mono font-semibold px-2 py-0.5 border border-white/15 rounded text-[10px] sm:text-[11px] text-[#FAF8F3] hover:border-[#C59B38] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {language === 'en' ? 'EN / አማ' : 'አማ / EN'}
-              </button>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleLanguage}
+              aria-label="Toggle Language English / Amharic"
+              className="font-mono text-[10px] tracking-wider text-[#E6E2D8] hover:text-[#DFC48C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {language === 'en' ? 'EN / አማ' : 'አማ / EN'}
+            </button>
 
-              <div className="flex items-center border border-white/15 rounded overflow-hidden shrink-0">
-                {(['ETB', 'USD', 'EUR'] as CurrencyCode[]).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => onChangeCurrency(c)}
-                    className={`px-1.5 py-0.5 font-mono text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      currency === c
-                        ? 'bg-[#C59B38] text-[#0B110E]'
-                        : 'text-[#C8D4CD] hover:text-white'
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
+            <span className="h-3 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-                className="p-1 rounded text-[#E4DED2] hover:text-[#E2BC5B] transition-colors shrink-0 cursor-pointer"
-              >
-                {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[#E2BC5B]" /> : <Moon className="w-3.5 h-3.5" />}
-              </button>
+            <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Currency selector">
+              {(['ETB', 'USD', 'EUR'] as CurrencyCode[]).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => onChangeCurrency(c)}
+                  className={`font-mono text-[10px] tracking-wider px-1 py-0.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    currency === c
+                      ? 'text-[#DFC48C] font-semibold'
+                      : 'text-[#8C948E] hover:text-[#E6E2D8]'
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onOpenSafetyTips && (
-                <button
-                  type="button"
-                  onClick={onOpenSafetyTips}
-                  className="inline-flex items-center gap-1 text-[#C8D4CD] hover:text-[#E2BC5B] transition-colors whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] sm:text-[11px] cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#5BD9A7]" />
-                  <span>{isAm ? 'ደህንነት' : 'Safety'}</span>
-                </button>
-              )}
+            <span className="h-3 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
-              {onOpenCustomize && (
-                <button
-                  type="button"
-                  onClick={onOpenCustomize}
-                  aria-label="Customize My FINDIT"
-                  title={isAm ? 'FINDITን አስተካክል' : 'Customize My FINDIT'}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-white/20 text-[#E4DED2] hover:text-[#E2BC5B] hover:border-[#C59B38] text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Sliders className="w-3 h-3 shrink-0" />
-                  <span>{isAm ? 'አስተካክል' : 'Customize'}</span>
-                </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+              className="inline-flex items-center gap-1 text-[#C5CCC7] hover:text-[#DFC48C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-3 h-3 stroke-[1.6] text-[#DFC48C]" />
+              ) : (
+                <Moon className="w-3 h-3 stroke-[1.6]" />
               )}
-            </div>
+              <span className="hidden sm:inline text-[10px]">
+                {theme === 'dark' ? (isAm ? 'ብርሃን' : 'Light') : isAm ? 'ጨለማ' : 'Dark'}
+              </span>
+            </button>
           </div>
 
-          {/* Row 2: ALL Signature Feature Launchers Visible Immediately on Mobile & Desktop */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            {!isHidden('request-anything') && (
+          <div className="flex items-center gap-3 shrink-0">
+            <DataSaverToggle language={language} />
+
+            {onOpenSafetyTips && (
               <button
                 type="button"
-                onClick={() => onTabChange('request-anything')}
-                aria-label="Can't find what you need? Let AI find it"
-                title="FINDIT Request Anything — AI Buyer Demand Engine"
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'request-anything'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-white/10 text-[#FAF8F3] border-white/20 hover:border-[#C59B38]'
-                }`}
+                onClick={onOpenSafetyTips}
+                className="inline-flex items-center gap-1 text-[#C5CCC7] hover:text-[#DFC48C] transition-colors whitespace-nowrap shrink-0 text-[10px] cursor-pointer"
               >
-                <Sparkles className="w-3 h-3 text-[#E2BC5B] shrink-0" />
-                <span>{isAm ? 'AI ፈልግ' : 'AI Finder'}</span>
+                <ShieldCheck className="w-3 h-3 stroke-[1.6] text-[#6FB5AC]" />
+                <span>{isAm ? 'ደህንነት' : 'Safety'}</span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => onTabChange('motorcycles-spare-parts')}
-              aria-label="Open MOTORCYCLES & SPARE PARTS Supermarket"
-              title="MOTORCYCLES & SPARE PARTS — 30 Categories, 19 Brands & OEM Compatibility Supermarket"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-extrabold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'motorcycles-spare-parts'
-                  ? 'bg-[#38BDF8] text-[#05080D] border-[#BAE6FD]'
-                  : 'bg-[#08101C] text-[#E6F1FC] border-[#38BDF8]/70 hover:border-[#7DD3FC] hover:text-[#7DD3FC]'
-              }`}
-            >
-              <MotorcyclesPartsGlowingIcon className="w-4 h-4 shrink-0" />
-              <span>MOTORCYCLES &amp; SPARE PARTS</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onTabChange('inventory-manager')}
-              aria-label="Open CHATGPT — FINDIT INVENTORY MANAGER"
-              title="CHATGPT — FINDIT INVENTORY MANAGER — Autonomous Inventory Growth & Control Center"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-extrabold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'inventory-manager'
-                  ? 'bg-teal-400 text-[#041414] border-teal-200'
-                  : 'bg-[#07191A] text-teal-200 border-teal-400/60 hover:border-teal-300'
-              }`}
-            >
-              <ChatGptInventoryAgentIcon className="w-4 h-4 shrink-0" />
-              <span>INVENTORY AGENT</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onTabChange('arba-minch-parts')}
-              aria-label="Open MOTOR PARTS & ACCESSORIES — Arba Minch Wholesale Hub"
-              title="MOTOR PARTS & ACCESSORIES — Arba Minch Wholesale & Retail Distribution (/motor-exchange/parts)"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-extrabold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'arba-minch-parts'
-                  ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                  : 'bg-[#0F291E] text-[#FAF8F3] border-[#C59B38]/65 hover:border-[#E2BC5B] hover:text-[#E2BC5B]'
-              }`}
-            >
-              <ArbaMinchPartsIcon className="w-4 h-4 shrink-0" />
-              <span>MOTOR PARTS &amp; ACCESSORIES</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onTabChange('motor-exchange')}
-              aria-label="Open FINDIT Motor Exchange 2070"
-              title="MOTOR EXCHANGE — Sport, Electric, Commuter, Three-Wheel, Parts, Gear & Service"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'motor-exchange'
-                  ? 'bg-[#2F8EFF] text-[#05080D] border-[#82BDFF]'
-                  : 'bg-[#080B10] text-[#E6ECF4] border-[#2F8EFF]/60 hover:border-[#52A4FF] hover:text-[#7DBDFF]'
-              }`}
-            >
-              <Motorbike className="w-3.5 h-3.5 shrink-0" />
-              <span>MOTOR EXCHANGE</span>
-            </button>
-
-            {onOpenFindit2070 && !isHidden('findit-2070') && (
+            {onOpenCustomize && (
               <button
                 type="button"
-                onClick={onOpenFindit2070}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-sky-400/40 bg-sky-950/75 text-sky-200 hover:border-[#C59B38] text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={onOpenCustomize}
+                aria-label="Customize My FINDIT"
+                className="inline-flex items-center gap-1 text-[#C5CCC7] hover:text-[#DFC48C] transition-colors whitespace-nowrap shrink-0 text-[10px] cursor-pointer"
               >
-                <span>2070</span>
-              </button>
-            )}
-
-            {onOpenAiOpportunity && !isHidden('findit-ai') && (
-              <button
-                type="button"
-                onClick={onOpenAiOpportunity}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-400/40 bg-amber-950/65 text-amber-200 hover:border-[#C59B38] text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>{isAm ? 'AI ዕድል' : 'AI Opportunity'}</span>
-              </button>
-            )}
-
-            {!isHidden('first-money') && (
-              <button
-                type="button"
-                onClick={() => onTabChange('first-money')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'first-money'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-amber-900/45 text-amber-100 border-amber-400/35 hover:border-[#C59B38]'
-                }`}
-              >
-                <span>{isAm ? 'ፈርስት መኒ' : 'First Money'}</span>
-              </button>
-            )}
-
-            {!isHidden('deal-connector') && (
-              <button
-                type="button"
-                onClick={() => onTabChange('deal-connector')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'deal-connector'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-teal-950/75 text-teal-200 border-teal-400/35 hover:border-[#C59B38]'
-                }`}
-              >
-                <span>{isAm ? 'ዲል አገናኝ' : 'Deal Connector'}</span>
-              </button>
-            )}
-
-            {!isHidden('global-brokers') && (
-              <button
-                type="button"
-                onClick={() => onTabChange('global-brokers')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'global-brokers'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-cyan-950/75 text-cyan-200 border-cyan-400/35 hover:border-[#C59B38]'
-                }`}
-              >
-                <span>{isAm ? 'ግሎባል ደላሎች' : 'Global Brokers'}</span>
-              </button>
-            )}
-
-            {!isHidden('money-bridge') && (
-              <button
-                type="button"
-                onClick={() => onTabChange('money-bridge')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'money-bridge'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-white/10 text-[#E4DED2] border-white/20 hover:border-[#C59B38]'
-                }`}
-              >
-                <span>Money Bridge</span>
-              </button>
-            )}
-
-            {onOpenLiveEarning && !isHidden('live-earning') && (
-              <button
-                type="button"
-                onClick={onOpenLiveEarning}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-400/40 bg-emerald-950/75 text-emerald-200 hover:border-[#C59B38] text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>{isAm ? 'ቀጥታ ገቢ' : 'Live Earning'}</span>
-              </button>
-            )}
-
-            {!isHidden('findit-2100') && (
-              <button
-                type="button"
-                onClick={() => onTabChange('findit-2100')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'findit-2100'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-emerald-950/85 text-[#00F0A8] border-emerald-500/40 hover:border-[#C59B38]'
-                }`}
-              >
-                <span>Findit 2100</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onTabChange('arbaminch-addis')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'arbaminch-addis'
-                  ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                  : 'bg-white/5 text-[#E4DED2] border-white/15 hover:border-[#C59B38]'
-              }`}
-            >
-              <span>{isAm ? 'አርባ ምንጭ' : 'Arba Minch'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onTabChange('global-hub')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'global-hub'
-                  ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                  : 'bg-white/5 text-[#E4DED2] border-white/15 hover:border-[#C59B38]'
-              }`}
-            >
-              <span>{isAm ? 'ግሎባል' : 'Global Hub'}</span>
-            </button>
-
-            {isOwner && (
-              <button
-                type="button"
-                onClick={() => onTabChange('owner')}
-                aria-label="Open Owner Control Center"
-                title="Owner Control Center — AI Workforce, Approvals, SEO & Live Domain Health"
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'owner'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-[#102E21] text-[#E2BC5B] border-[#C59B38]/60 hover:border-[#E2BC5B]'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>{isAm ? 'ባለቤት' : 'Owner Control'}</span>
-              </button>
-            )}
-
-            {isOwner && !isHidden('money-radar') && (
-              <MoneyRadarNavButton
-                active={activeTab === 'money-radar'}
-                badgeCount={moneyRadarBadge}
-                compact
-                onClick={() => onTabChange('money-radar')}
-              />
-            )}
-
-            {isOwner && (
-              <button
-                type="button"
-                onClick={() => onTabChange('project-files')}
-                aria-label="Open Project Files Center"
-                title="PROJECT FILES — Admin-Only Source Browser, Uploads & Live Diagnostics"
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'project-files'
-                    ? 'bg-[#C59B38] text-[#0B110E] border-[#E2BC5B]'
-                    : 'bg-[#0E281D] text-[#FAF8F3] border-[#C59B38]/65 hover:border-[#E2BC5B] hover:text-[#E2BC5B]'
-                }`}
-              >
-                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#E2BC5B]" />
-                <span>PROJECT FILES</span>
+                <Sliders className="w-3 h-3 stroke-[1.6]" />
+                <span className="hidden sm:inline">{isAm ? 'አስተካክል' : 'Customize'}</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Main 3-Zone Architectural Header — Clean & Unclipped on Mobile */}
-      <div className="sticky top-0 z-40 bg-[#FAF8F3]/95 dark:bg-[#0B110E]/95 backdrop-blur-md border-b border-[#E3DDD0] dark:border-[#1E2C25]">
-        <header className="max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-6">
-          {/* Zone 1: Menu Trigger + Clean Single-Line Brand Wordmark */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+      {/* LAYER 2 — THE SIGNATURE BRAND HEADER */}
+      <div className="sticky top-0 z-40 bg-[#F7F4EE]/95 dark:bg-[#0B100D]/95 backdrop-blur-md hairline-b">
+        <header className="max-w-[1400px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+          {/* Brand Identity */}
+          <div className="flex items-center gap-3 min-w-0 shrink-0">
             <button
               type="button"
               onClick={onOpenSideMenu}
               aria-label={isAm ? 'ምናሌ ክፈት' : 'Open Browse Menu'}
-              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] sm:min-w-[40px] sm:min-h-[40px] px-2 sm:px-2.5 text-[#0F291E] dark:text-[#FAF8F3] bg-white dark:bg-[#131B17] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg hover:bg-[#EFEAE0] dark:hover:bg-[#1C2822] transition-colors shrink-0 whitespace-nowrap"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#0F291E] dark:text-[#F2EEE6] border border-[#141916]/12 dark:border-white/12 hover:border-[#C5A059] transition-colors shrink-0 cursor-pointer"
             >
-              <Menu className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline text-xs font-semibold">
-                {isAm ? 'ሁሉም' : 'Browse'}
-              </span>
+              <Menu className="w-4 h-4 stroke-[1.5]" />
             </button>
 
             <a
@@ -492,74 +525,83 @@ export function TopBar({
                 e.preventDefault();
                 onTabChange('marketplace');
               }}
-              className="inline-flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap shrink-0 group"
-              aria-label="Ethio Find It Home"
+              className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
+              aria-label="FINDIT ETHIO Home"
             >
-              <BrandMark className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
-              <span className="font-display text-[15px] sm:text-xl font-bold tracking-tight text-[#0F291E] dark:text-[#FAF8F3]">
-                Ethio <span className="text-[#9E7823] dark:text-[#E2BC5B]">Find It</span>
+              <BrandMark className="w-8 h-8 shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
+              <span className="font-display text-lg sm:text-[21px] font-semibold tracking-[-0.015em] text-[#0F291E] dark:text-[#F7F4EE]">
+                FINDIT <span className="text-[#A48136] dark:text-[#DFC48C]">ETHIO</span>
               </span>
             </a>
           </div>
 
-          {/* Zone 2: Clean Single-Line Editorial Navigation Links (tablet & desktop) */}
-          <nav aria-label="Primary Navigation" className="hidden md:flex items-center gap-3.5 xl:gap-5 text-[13px] font-medium text-[#4D5550] dark:text-[#A9B4AD]">
-            {primaryNav.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onTabChange(item.id)}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                  activeTab === item.id
-                    ? 'border-[#C59B38] text-[#0F291E] dark:text-[#FAF8F3] font-semibold'
-                    : 'border-transparent hover:text-[#0F291E] dark:hover:text-[#FAF8F3]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          {/* Editorial Primary Navigation */}
+          <nav
+            aria-label="Primary Navigation"
+            className="hidden md:flex items-center gap-6 text-[13px] font-medium text-[#4F5852] dark:text-[#A9B2AC]"
+          >
+            {primaryNav.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onTabChange(item.id)}
+                  className={`relative py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-[#0F291E] dark:text-[#F7F4EE] font-semibold'
+                      : 'hover:text-[#0F291E] dark:hover:text-[#F7F4EE]'
+                  }`}
+                >
+                  {item.label}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 -bottom-0.5 h-[1.5px] bg-[#C5A059]"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
-          {/* Zone 3: Permanent EARN WITH FINDIT, Search, Account, Cart + Primary CTA */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Refined Utility & Action Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onTabChange('earn-with-findit')}
-              aria-label="EARN WITH FINDIT"
-              title="EARN WITH FINDIT — Share & Earn 80/20 Referral Engine"
-              className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-[11px] font-extrabold rounded-lg transition-all whitespace-nowrap shrink-0 border shadow-xs cursor-pointer ${
+              title="Earn With Findit — Referral Program"
+              className={`hidden sm:inline-flex items-center gap-1.5 h-9 px-3 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'earn-with-findit'
-                  ? 'bg-emerald-500 text-white border-emerald-300 ring-2 ring-emerald-400/50'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/40'
+                  ? 'bg-[#0F291E] text-[#DFC48C] border-[#C5A059]'
+                  : 'text-[#0F291E] dark:text-[#DFC48C] border-[#C5A059]/45 hover:bg-[#C5A059]/10'
               }`}
             >
-              <EarnWalletIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="hidden sm:inline">EARN WITH FINDIT</span>
-              <span className="sm:hidden">EARN</span>
+              <Wallet className="w-3.5 h-3.5 stroke-[1.6]" />
+              <span>{isAm ? 'ገቢ' : 'Earn'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => onTabChange('global-search')}
-              title="Search All 10 Divisions (Ctrl+K)"
-              aria-label="Global Super Search"
-              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 border ${
+              aria-label="Global Search"
+              title="Search across all divisions"
+              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border transition-colors shrink-0 cursor-pointer ${
                 activeTab === 'global-search'
-                  ? 'bg-[#C59B38] text-[#0B110E] border-[#C59B38]'
-                  : 'bg-white dark:bg-[#131B17] text-[#161A18] dark:text-[#FAF8F3] border-[#DDD5C4] dark:border-[#24342C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2822]'
+                  ? 'border-[#C5A059] bg-[#0F291E] text-[#DFC48C]'
+                  : 'border-[#141916]/12 dark:border-white/12 text-[#141916] dark:text-[#F2EEE6] hover:border-[#C5A059]'
               }`}
             >
-              <Search className="w-3.5 h-3.5 text-[#9E7823] dark:text-[#E2BC5B]" />
-              <span className="hidden xl:inline">{isAm ? 'ፈልግ' : 'Search'}</span>
+              <Search className="w-4 h-4 stroke-[1.5]" />
             </button>
 
             <button
               type="button"
               onClick={user ? () => onTabChange('account') : onOpenAuth}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#161A18] dark:text-[#F4EFE6] bg-white dark:bg-[#131B17] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg hover:bg-[#F3EFE6] dark:hover:bg-[#1C2822] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#141916] dark:text-[#F2EEE6] border border-[#141916]/12 dark:border-white/12 rounded-lg hover:border-[#C5A059] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <UserIcon className="w-3.5 h-3.5" />
-              <span className="max-w-[96px] truncate">
+              <UserIcon className="w-3.5 h-3.5 stroke-[1.5]" />
+              <span className="max-w-[88px] truncate">
                 {user ? user.name.split(' ')[0] : isAm ? 'ግባ' : 'Sign In'}
               </span>
             </button>
@@ -567,24 +609,125 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenCart}
-              aria-label={`Shopping Cart (${cartCount} items)`}
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-2 text-xs font-mono font-semibold text-[#0F291E] dark:text-[#FAF8F3] bg-white dark:bg-[#131B17] border border-[#DDD5C4] dark:border-[#24342C] hover:border-[#C59B38] rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums"
+              aria-label={`Shopping Bag (${cartCount} items)`}
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-mono font-medium text-[#0F291E] dark:text-[#F2EEE6] border border-[#141916]/12 dark:border-white/12 hover:border-[#C5A059] rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer"
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-[#9E7823] dark:text-[#E2BC5B]" />
+              <ShoppingBag className="w-3.5 h-3.5 stroke-[1.6] text-[#A48136] dark:text-[#DFC48C]" />
               <span>{cartCount}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenPostListing}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0B110E] hover:bg-[#173D2D] dark:hover:bg-[#D4AA46] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 sm:px-4 text-xs font-semibold bg-[#0F291E] dark:bg-[#C5A059] text-[#F7F4EE] dark:text-[#0B100D] hover:bg-[#173A2B] dark:hover:bg-[#D4B06A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
-              <span>{isAm ? 'ማስታወቂያ ለጥፍ' : 'Post Free Ad'}</span>
+              <Plus className="w-3.5 h-3.5 stroke-[2]" />
+              <span className="hidden sm:inline">{isAm ? 'ማስታወቂያ' : 'Post Ad'}</span>
             </button>
           </div>
         </header>
       </div>
-    </>
+
+      {/* LAYER 3 — MASTER FEATURE NAVIGATION RIBBON */}
+      <nav
+        aria-label="Master Feature Navigation"
+        className="bg-[#0F241B] dark:bg-[#0E1713] border-b border-[#C5A059]/20"
+      >
+        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 flex items-center gap-2">
+          <div className="flex-1 flex items-center overflow-x-auto luxury-ribbon-scroll gap-0.5">
+            {mobilityAndCommerce.map(renderRibbonButton)}
+
+            <span className="h-4 w-px bg-white/15 mx-2 shrink-0" aria-hidden="true" />
+
+            {intelligenceAndRevenue.map(renderRibbonButton)}
+
+            {isOwner && (
+              <>
+                <span className="h-4 w-px bg-white/15 mx-2 shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => onTabChange('owner')}
+                  className={`relative inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === 'owner' ? 'text-[#DFC48C]' : 'text-[#C9D1CC] hover:text-[#F7F4EE]'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 stroke-[1.5] text-[#C5A059]" />
+                  <span>{isAm ? 'ባለቤት' : 'Owner'}</span>
+                </button>
+
+                {!isHidden('money-radar') && (
+                  <MoneyRadarNavButton
+                    active={activeTab === 'money-radar'}
+                    badgeCount={moneyRadarBadge}
+                    compact
+                    onClick={() => onTabChange('money-radar')}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onTabChange('project-files')}
+                  className={`relative inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === 'project-files' ? 'text-[#DFC48C]' : 'text-[#C9D1CC] hover:text-[#F7F4EE]'
+                  }`}
+                >
+                  <FolderOpen className="w-3.5 h-3.5 stroke-[1.5] text-[#C5A059]" />
+                  <span>Files</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setRibbonExpanded((v) => !v)}
+            aria-expanded={ribbonExpanded}
+            aria-label={ribbonExpanded ? 'Collapse feature directory' : 'Expand all features'}
+            className="inline-flex items-center gap-1 h-9 px-2 text-[11px] font-medium text-[#DFC48C] hover:text-[#F7F4EE] whitespace-nowrap shrink-0 cursor-pointer border-l border-white/10 pl-3"
+          >
+            <span>{ribbonExpanded ? (isAm ? 'ዝጋ' : 'Less') : isAm ? 'ሁሉም' : 'All'}</span>
+            {ribbonExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 stroke-[1.5]" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 stroke-[1.5]" />
+            )}
+          </button>
+        </div>
+
+        {/* Expandable Architectural Feature Tray (mobile & desktop quick overview) */}
+        {ribbonExpanded && (
+          <div className="border-t border-white/10 bg-[#0B1913] dark:bg-[#09110E]">
+            <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+              {allRibbonEntries.map((entry) => {
+                const Icon = entry.icon;
+                const isActive = Boolean(entry.active);
+                return (
+                  <button
+                    key={`tray-${entry.id}`}
+                    type="button"
+                    onClick={() => {
+                      entry.onClick();
+                      setRibbonExpanded(false);
+                    }}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? 'border-[#C5A059] bg-[#163427] text-[#F7F4EE]'
+                        : 'border-white/[0.08] bg-white/[0.02] text-[#CFD6D1] hover:border-[#C5A059]/60 hover:text-[#F7F4EE]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-3.5 h-3.5 stroke-[1.5] shrink-0 ${
+                        entry.accent === 'turquoise' ? 'text-[#6FB5AC]' : 'text-[#C5A059]'
+                      }`}
+                    />
+                    <span className="truncate">{entry.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </nav>
+    </div>
   );
 }

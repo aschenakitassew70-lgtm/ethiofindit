@@ -4327,6 +4327,162 @@
         "started_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["job_uid", "cadence", "agent_key", "status", "db_writes", "started_at"]
+    },
+    "MoneyOpportunity": {
+      "title": "MoneyOpportunity",
+      "description": "FINDIT Money Engine 2070 commercial opportunity record (admin-only)",
+      "type": "object",
+      "properties": {
+        "opportunity_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sector_slug": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 180 },
+        "demand_source": { "type": "string", "maxLength": 140 },
+        "selling_price_etb": { "type": "number" },
+        "estimated_margin_etb": { "type": "number" },
+        "verification_status": { "type": "string", "maxLength": 48 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["opportunity_uid", "sector_slug", "title", "demand_source", "selling_price_etb", "estimated_margin_etb", "verification_status", "updated_at"]
+    },
+    "MoneyBuyer": {
+      "title": "MoneyBuyer",
+      "description": "FINDIT Money Engine 2070 qualified buyer lead (admin-only)",
+      "type": "object",
+      "properties": {
+        "buyer_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sector_slug": { "type": "string", "maxLength": 64 },
+        "buyer_name": { "type": "string", "maxLength": 140 },
+        "city": { "type": "string", "maxLength": 80 },
+        "budget_etb": { "type": "number" },
+        "lead_status": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["buyer_uid", "sector_slug", "buyer_name", "city", "budget_etb", "lead_status", "created_at"]
+    },
+    "MoneySupplier": {
+      "title": "MoneySupplier",
+      "description": "FINDIT Money Engine 2070 supplier lead (admin-only)",
+      "type": "object",
+      "properties": {
+        "supplier_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sector_slug": { "type": "string", "maxLength": 64 },
+        "supplier_name": { "type": "string", "maxLength": 140 },
+        "city": { "type": "string", "maxLength": 80 },
+        "verification_status": { "type": "string", "maxLength": 48 },
+        "lead_status": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["supplier_uid", "sector_slug", "supplier_name", "city", "verification_status", "lead_status", "created_at"]
+    },
+    "MoneyMatch": {
+      "title": "MoneyMatch",
+      "description": "FINDIT Money Engine 2070 buyer-supplier match proposal (admin-only)",
+      "type": "object",
+      "properties": {
+        "match_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "buyer_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "supplier_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sector_slug": { "type": "string", "maxLength": 64 },
+        "match_score": { "type": "number" },
+        "approval_status": { "type": "string", "maxLength": 48 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["match_uid", "buyer_uid", "supplier_uid", "sector_slug", "match_score", "approval_status", "created_at"]
+    },
+    "MoneyQuotation": {
+      "title": "MoneyQuotation",
+      "description": "FINDIT Money Engine 2070 draft or approved quotation (admin-only)",
+      "type": "object",
+      "properties": {
+        "quotation_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "buyer_name": { "type": "string", "maxLength": 140 },
+        "total_sell_etb": { "type": "number" },
+        "commission_etb": { "type": "number" },
+        "approval_status": { "type": "string", "maxLength": 48 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["quotation_uid", "buyer_name", "total_sell_etb", "commission_etb", "approval_status", "created_at"]
+    },
+    "MoneyTransaction": {
+      "title": "MoneyTransaction",
+      "description": "FINDIT Money Engine 2070 transaction and payment verification record (admin-only)",
+      "type": "object",
+      "properties": {
+        "tx_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "buyer_name": { "type": "string", "maxLength": 140 },
+        "gross_amount_etb": { "type": "number" },
+        "amount_received_etb": { "type": "number" },
+        "verification_status": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["tx_uid", "buyer_name", "gross_amount_etb", "amount_received_etb", "verification_status", "status", "created_at"]
+    },
+    "MoneyCommission": {
+      "title": "MoneyCommission",
+      "description": "FINDIT Money Engine 2070 confirmed or pending commission ledger entry (admin-only)",
+      "type": "object",
+      "properties": {
+        "commission_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "tx_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "revenue_model_key": { "type": "string", "maxLength": 64 },
+        "amount_etb": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["commission_uid", "tx_uid", "revenue_model_key", "amount_etb", "status", "created_at"]
+    },
+    "MoneyExpense": {
+      "title": "MoneyExpense",
+      "description": "FINDIT Money Engine 2070 operating expense record (admin-only)",
+      "type": "object",
+      "properties": {
+        "expense_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 260 },
+        "amount_etb": { "type": "number" },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["expense_uid", "category", "description", "amount_etb", "created_at"]
+    },
+    "MoneyTask": {
+      "title": "MoneyTask",
+      "description": "FINDIT Money Engine 2070 shared worker queue task (admin-only)",
+      "type": "object",
+      "properties": {
+        "task_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "worker_key": { "type": "string", "maxLength": 60 },
+        "task_type": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "maxLength": 40 },
+        "attempts": { "type": "number" },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["task_uid", "worker_key", "task_type", "status", "attempts", "created_at"]
+    },
+    "MoneyWorkerLog": {
+      "title": "MoneyWorkerLog",
+      "description": "FINDIT Money Engine 2070 worker execution audit log (admin-only)",
+      "type": "object",
+      "properties": {
+        "log_uid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "worker_key": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "maxLength": 40 },
+        "message": { "type": "string", "maxLength": 500 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["log_uid", "worker_key", "action", "status", "message", "created_at"]
+    },
+    "MoneySetting": {
+      "title": "MoneySetting",
+      "description": "FINDIT Money Engine 2070 owner configuration setting (admin-only)",
+      "type": "object",
+      "properties": {
+        "setting_key": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "setting_value": { "type": "string", "maxLength": 200 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["setting_key", "setting_value", "updated_at"]
     }
   },
   "firestore": {
@@ -4717,6 +4873,50 @@
     "/motor_parts_agent_jobs/{job_uid}": {
       "schema": "MotorPartsAgentJob",
       "description": "Admin-only scheduled automation job records"
+    },
+    "/money_opportunities/{opportunity_uid}": {
+      "schema": "MoneyOpportunity",
+      "description": "Admin-only FINDIT Money Engine 2070 opportunities"
+    },
+    "/money_buyers/{buyer_uid}": {
+      "schema": "MoneyBuyer",
+      "description": "Admin-only FINDIT Money Engine 2070 buyer leads"
+    },
+    "/money_suppliers/{supplier_uid}": {
+      "schema": "MoneySupplier",
+      "description": "Admin-only FINDIT Money Engine 2070 supplier leads"
+    },
+    "/money_matches/{match_uid}": {
+      "schema": "MoneyMatch",
+      "description": "Admin-only FINDIT Money Engine 2070 buyer-supplier match proposals"
+    },
+    "/money_quotations/{quotation_uid}": {
+      "schema": "MoneyQuotation",
+      "description": "Admin-only FINDIT Money Engine 2070 quotations"
+    },
+    "/money_transactions/{tx_uid}": {
+      "schema": "MoneyTransaction",
+      "description": "Admin-only FINDIT Money Engine 2070 payment transactions"
+    },
+    "/money_commissions/{commission_uid}": {
+      "schema": "MoneyCommission",
+      "description": "Admin-only FINDIT Money Engine 2070 commission ledger"
+    },
+    "/money_expenses/{expense_uid}": {
+      "schema": "MoneyExpense",
+      "description": "Admin-only FINDIT Money Engine 2070 operating expenses"
+    },
+    "/money_tasks/{task_uid}": {
+      "schema": "MoneyTask",
+      "description": "Admin-only FINDIT Money Engine 2070 shared worker queue tasks"
+    },
+    "/money_worker_logs/{log_uid}": {
+      "schema": "MoneyWorkerLog",
+      "description": "Admin-only FINDIT Money Engine 2070 worker execution logs"
+    },
+    "/money_settings/{setting_key}": {
+      "schema": "MoneySetting",
+      "description": "Admin-only FINDIT Money Engine 2070 owner settings"
     }
   }
 }

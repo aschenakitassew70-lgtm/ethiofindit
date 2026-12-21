@@ -158,6 +158,9 @@ import {
 } from './src/server/chatgptInventoryAgent.ts';
 import { registerArbaMinchPartsRoutes } from './src/server/arbaMinchPartsRoutes.ts';
 import { startArbaMinchPartsScheduler } from './src/server/arbaMinchPartsEngine.ts';
+import { registerMoneyEngine2070Routes } from './src/server/moneyEngine2070Routes.ts';
+import { startMoneyEngine2070Scheduler } from './src/server/moneyEngine2070.ts';
+import { registerPaidTasksRoutes } from './src/server/paidTasksRoutes.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -11250,6 +11253,18 @@ registerArbaMinchPartsRoutes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// FINDIT MONEY ENGINE 2070 (/money-engine)
+registerMoneyEngine2070Routes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT PAID TASKS & JOBS HUB (/paid-tasks)
+registerPaidTasksRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // FINDIT AI OPPORTUNITY ENGINE BRIDGE (/api/faioe/status & /api/faioe/bridge/:engine/*)
 registerFaioeRoutes(app);
 
@@ -11335,7 +11350,21 @@ const PUBLIC_ROUTE_SEO: Record<
     description:
       'Buy wholesale & retail motorcycle spare parts in Arba Minch, Chencha, Sawla, Konso, Wolaita Sodo, Jinka, Dilla & Hawassa — Bajaj, TVS, Yamaha, Honda, Suzuki, Lifan & EVs.',
     schemaType: 'CollectionPage',
-    image: '/src/assets/images/arba_minch_wholesale_hub_1797759614788.jpg',
+    image: '/src/assets/images/arba_minch_wholesale_hub_1797778173176.jpg',
+  },
+  'money-engine': {
+    title: 'FINDIT MONEY ENGINE 2070 · Discover Opportunities, Connect People & Generate Revenue',
+    description:
+      'Discover real opportunities across 15 Ethiopian commercial sectors, match buyers with verified suppliers, generate quotations, and track verified ETB revenue.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/money_engine_2070_hero_1797761059538.jpg',
+  },
+  'paid-tasks': {
+    title: 'PAID TASKS & JOBS HUB · Real Ethiopian & Global Earning Sites | FINDIT ETHIO',
+    description:
+      'Discover real paid task platforms, remote gigs, and local Ethiopian micro-jobs—or upload your own task with a small transparent finder commission.',
+    schemaType: 'CollectionPage',
+    image: '/src/assets/images/paid_tasks_banner_1797810473299.jpg',
   },
   'motorcycles-spare-parts': {
     title: 'MOTORCYCLES & SPARE PARTS Supermarket · 30 Categories & 18+ Brands | Ethio Find It',
@@ -12596,6 +12625,8 @@ async function startServer() {
         '/motorcycles-spare-parts/category/:slug',
         '/motorcycles-spare-parts/:slug',
         '/inventory-manager',
+        '/money-engine',
+        '/paid-tasks',
         '/opportunity/:slug',
       ],
       async (req, res, next) => {
@@ -12722,6 +12753,7 @@ async function startServer() {
   startAutonomousOperationsLoop();
   startChatGptInventoryScheduler();
   startArbaMinchPartsScheduler();
+  startMoneyEngine2070Scheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

@@ -2450,5 +2450,266 @@ service cloud.firestore {
       allow create, update: if isValidId(jobUid) && isAdmin() && isValidMotorPartsAgentJob(incoming()) && incoming().job_uid == jobUid;
       allow delete: if isValidId(jobUid) && isAdmin();
     }
+
+    // -------------------------------------------------------------------------
+    // FINDIT MONEY ENGINE 2070 — ADMIN-ONLY BUSINESS & REVENUE MIRROR
+    // -------------------------------------------------------------------------
+    function isValidMoneyOpportunity(data) {
+      return data.keys().hasAll([
+          'opportunity_uid', 'sector_slug', 'title', 'demand_source',
+          'selling_price_etb', 'estimated_margin_etb', 'verification_status', 'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'opportunity_uid', 'sector_slug', 'title', 'demand_source',
+          'selling_price_etb', 'estimated_margin_etb', 'verification_status', 'updated_at'
+        ]) &&
+        isValidId(data.opportunity_uid) &&
+        data.sector_slug is string && data.sector_slug.size() <= 64 &&
+        data.title is string && data.title.size() <= 180 &&
+        data.demand_source is string && data.demand_source.size() <= 140 &&
+        data.selling_price_etb is number && data.selling_price_etb >= 0 &&
+        data.estimated_margin_etb is number && data.estimated_margin_etb >= 0 &&
+        data.verification_status is string && data.verification_status.size() <= 48 &&
+        data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function isValidMoneyBuyer(data) {
+      return data.keys().hasAll([
+          'buyer_uid', 'sector_slug', 'buyer_name', 'city',
+          'budget_etb', 'lead_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'buyer_uid', 'sector_slug', 'buyer_name', 'city',
+          'budget_etb', 'lead_status', 'created_at'
+        ]) &&
+        isValidId(data.buyer_uid) &&
+        data.sector_slug is string && data.sector_slug.size() <= 64 &&
+        data.buyer_name is string && data.buyer_name.size() <= 140 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.budget_etb is number && data.budget_etb >= 0 &&
+        data.lead_status is string && data.lead_status.size() <= 40 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneySupplier(data) {
+      return data.keys().hasAll([
+          'supplier_uid', 'sector_slug', 'supplier_name', 'city',
+          'verification_status', 'lead_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'supplier_uid', 'sector_slug', 'supplier_name', 'city',
+          'verification_status', 'lead_status', 'created_at'
+        ]) &&
+        isValidId(data.supplier_uid) &&
+        data.sector_slug is string && data.sector_slug.size() <= 64 &&
+        data.supplier_name is string && data.supplier_name.size() <= 140 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.verification_status is string && data.verification_status.size() <= 48 &&
+        data.lead_status is string && data.lead_status.size() <= 40 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyMatch(data) {
+      return data.keys().hasAll([
+          'match_uid', 'buyer_uid', 'supplier_uid', 'sector_slug',
+          'match_score', 'approval_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'match_uid', 'buyer_uid', 'supplier_uid', 'sector_slug',
+          'match_score', 'approval_status', 'created_at'
+        ]) &&
+        isValidId(data.match_uid) &&
+        isValidId(data.buyer_uid) &&
+        isValidId(data.supplier_uid) &&
+        data.sector_slug is string && data.sector_slug.size() <= 64 &&
+        data.match_score is number && data.match_score >= 0 &&
+        data.approval_status is string && data.approval_status.size() <= 48 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyQuotation(data) {
+      return data.keys().hasAll([
+          'quotation_uid', 'buyer_name', 'total_sell_etb',
+          'commission_etb', 'approval_status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'quotation_uid', 'buyer_name', 'total_sell_etb',
+          'commission_etb', 'approval_status', 'created_at'
+        ]) &&
+        isValidId(data.quotation_uid) &&
+        data.buyer_name is string && data.buyer_name.size() <= 140 &&
+        data.total_sell_etb is number && data.total_sell_etb >= 0 &&
+        data.commission_etb is number && data.commission_etb >= 0 &&
+        data.approval_status is string && data.approval_status.size() <= 48 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyTransaction(data) {
+      return data.keys().hasAll([
+          'tx_uid', 'buyer_name', 'gross_amount_etb', 'amount_received_etb',
+          'verification_status', 'status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'tx_uid', 'buyer_name', 'gross_amount_etb', 'amount_received_etb',
+          'verification_status', 'status', 'created_at'
+        ]) &&
+        isValidId(data.tx_uid) &&
+        data.buyer_name is string && data.buyer_name.size() <= 140 &&
+        data.gross_amount_etb is number && data.gross_amount_etb >= 0 &&
+        data.amount_received_etb is number && data.amount_received_etb >= 0 &&
+        data.verification_status is string && data.verification_status.size() <= 48 &&
+        data.status is string && data.status.size() <= 40 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyCommission(data) {
+      return data.keys().hasAll([
+          'commission_uid', 'tx_uid', 'revenue_model_key',
+          'amount_etb', 'status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'commission_uid', 'tx_uid', 'revenue_model_key',
+          'amount_etb', 'status', 'created_at'
+        ]) &&
+        isValidId(data.commission_uid) &&
+        isValidId(data.tx_uid) &&
+        data.revenue_model_key is string && data.revenue_model_key.size() <= 64 &&
+        data.amount_etb is number && data.amount_etb >= 0 &&
+        data.status is string && data.status.size() <= 40 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyExpense(data) {
+      return data.keys().hasAll([
+          'expense_uid', 'category', 'description', 'amount_etb', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'expense_uid', 'category', 'description', 'amount_etb', 'created_at'
+        ]) &&
+        isValidId(data.expense_uid) &&
+        data.category is string && data.category.size() <= 60 &&
+        data.description is string && data.description.size() <= 260 &&
+        data.amount_etb is number && data.amount_etb >= 0 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyTask(data) {
+      return data.keys().hasAll([
+          'task_uid', 'worker_key', 'task_type', 'status', 'attempts', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'task_uid', 'worker_key', 'task_type', 'status', 'attempts', 'created_at'
+        ]) &&
+        isValidId(data.task_uid) &&
+        data.worker_key is string && data.worker_key.size() <= 60 &&
+        data.task_type is string && data.task_type.size() <= 60 &&
+        data.status is string && data.status.size() <= 40 &&
+        data.attempts is number && data.attempts >= 0 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneyWorkerLog(data) {
+      return data.keys().hasAll([
+          'log_uid', 'worker_key', 'action', 'status', 'message', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'log_uid', 'worker_key', 'action', 'status', 'message', 'created_at'
+        ]) &&
+        isValidId(data.log_uid) &&
+        data.worker_key is string && data.worker_key.size() <= 60 &&
+        data.action is string && data.action.size() <= 60 &&
+        data.status is string && data.status.size() <= 40 &&
+        data.message is string && data.message.size() <= 500 &&
+        data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    function isValidMoneySetting(data) {
+      return data.keys().hasAll([
+          'setting_key', 'setting_value', 'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'setting_key', 'setting_value', 'updated_at'
+        ]) &&
+        isValidId(data.setting_key) &&
+        data.setting_value is string && data.setting_value.size() <= 200 &&
+        data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    match /money_opportunities/{opportunityUid} {
+      allow get: if isValidId(opportunityUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(opportunityUid) && isAdmin() && isValidMoneyOpportunity(incoming()) && incoming().opportunity_uid == opportunityUid;
+      allow delete: if isValidId(opportunityUid) && isAdmin();
+    }
+
+    match /money_buyers/{buyerUid} {
+      allow get: if isValidId(buyerUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(buyerUid) && isAdmin() && isValidMoneyBuyer(incoming()) && incoming().buyer_uid == buyerUid;
+      allow delete: if isValidId(buyerUid) && isAdmin();
+    }
+
+    match /money_suppliers/{supplierUid} {
+      allow get: if isValidId(supplierUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(supplierUid) && isAdmin() && isValidMoneySupplier(incoming()) && incoming().supplier_uid == supplierUid;
+      allow delete: if isValidId(supplierUid) && isAdmin();
+    }
+
+    match /money_matches/{matchUid} {
+      allow get: if isValidId(matchUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(matchUid) && isAdmin() && isValidMoneyMatch(incoming()) && incoming().match_uid == matchUid;
+      allow delete: if isValidId(matchUid) && isAdmin();
+    }
+
+    match /money_quotations/{quotationUid} {
+      allow get: if isValidId(quotationUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(quotationUid) && isAdmin() && isValidMoneyQuotation(incoming()) && incoming().quotation_uid == quotationUid;
+      allow delete: if isValidId(quotationUid) && isAdmin();
+    }
+
+    match /money_transactions/{txUid} {
+      allow get: if isValidId(txUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(txUid) && isAdmin() && isValidMoneyTransaction(incoming()) && incoming().tx_uid == txUid;
+      allow delete: if isValidId(txUid) && isAdmin();
+    }
+
+    match /money_commissions/{commissionUid} {
+      allow get: if isValidId(commissionUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(commissionUid) && isAdmin() && isValidMoneyCommission(incoming()) && incoming().commission_uid == commissionUid;
+      allow delete: if isValidId(commissionUid) && isAdmin();
+    }
+
+    match /money_expenses/{expenseUid} {
+      allow get: if isValidId(expenseUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(expenseUid) && isAdmin() && isValidMoneyExpense(incoming()) && incoming().expense_uid == expenseUid;
+      allow delete: if isValidId(expenseUid) && isAdmin();
+    }
+
+    match /money_tasks/{taskUid} {
+      allow get: if isValidId(taskUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(taskUid) && isAdmin() && isValidMoneyTask(incoming()) && incoming().task_uid == taskUid;
+      allow delete: if isValidId(taskUid) && isAdmin();
+    }
+
+    match /money_worker_logs/{logUid} {
+      allow get: if isValidId(logUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(logUid) && isAdmin() && isValidMoneyWorkerLog(incoming()) && incoming().log_uid == logUid;
+      allow delete: if isValidId(logUid) && isAdmin();
+    }
+
+    match /money_settings/{settingKey} {
+      allow get: if isValidId(settingKey) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingKey) && isAdmin() && isValidMoneySetting(incoming()) && incoming().setting_key == settingKey;
+      allow delete: if isValidId(settingKey) && isAdmin();
+    }
   }
 }

@@ -61,6 +61,8 @@ import { MotorsPortal } from './components/MotorsPortal';
 import { MotorExchangePortal } from './components/MotorExchangePortal';
 import { MotorcyclesSupermarketPortal } from './components/MotorcyclesSupermarketPortal';
 import { ArbaMinchPartsPortal, type ArbaMinchTab } from './components/ArbaMinchPartsPortal';
+import { MoneyEngine2070Portal, type MoneyEngineTab } from './components/MoneyEngine2070Portal';
+import { PaidTasksPortal, type PaidTasksTab } from './components/PaidTasksPortal';
 import { CarsPortal } from './components/CarsPortal';
 import { RealEstatePortal } from './components/RealEstatePortal';
 import { ElectronicsPortal } from './components/ElectronicsPortal';
@@ -81,6 +83,9 @@ import { FinditIntelligencePortal } from './components/global/FinditIntelligence
 import { EarnWithFinditPortal } from './components/EarnWithFinditPortal';
 import { RequestAnythingPortal } from './components/RequestAnythingPortal';
 import { FinditAiOpportunityPortal } from './components/FinditAiOpportunityPortal';
+import { MarketplaceGrowthSuite } from './components/MarketplaceGrowthSuite';
+import { ExitIntentDealsPrompt } from './components/SmartDiscoveryEnhancements';
+import { SellerMiniStorefront, cacheListingsForDataSaver } from './components/NextGenMarketplaceFeatures';
 import { LiveEarningEnginePortal } from './components/LiveEarningEnginePortal';
 import { Findit2070Portal } from './components/Findit2070Portal';
 import { GlobalIntelligencePortal } from './components/GlobalIntelligencePortal';
@@ -111,6 +116,13 @@ import {
   type ConsentLevel,
 } from './lib/analytics';
 import { testConnection } from './lib/firebase';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { applyDynamicSeo } from './lib/seo';
+import {
+  fetchSupabaseListings,
+  getCurrentSupabaseSessionAndProfile,
+  signOutSupabase,
+} from './services/supabaseMarketplace';
 import { ADMIN_PHONE_LOCAL, COPY, openDirectChat, SUPPORT_EMAIL, SUPPORT_PHONE } from './lib/i18n';
 import type {
   CartItem,
@@ -129,6 +141,8 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'arba-minch-parts',
   'motorcycles-spare-parts',
   'inventory-manager',
+  'money-engine',
+  'paid-tasks',
   'motors',
   'cars',
   'real-estate',
@@ -167,6 +181,8 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'first-money',
   'deal-connector',
   'global-brokers',
+  'growth-suite',
+  'seller-shop',
 ];
 
 const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }> = {
@@ -179,6 +195,16 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: 'Arba Minch Motor Parts Distribution · 50 Categories Wholesale & Retail | Ethio Find It',
     description:
       '1,050+ distinct motorcycle spare part SKUs in Arba Minch, Ethiopia. Verified compatibility for Bajaj, TVS, Yamaha, Honda, Suzuki, Lifan & Electric bikes with 3-tier pricing and 10 Southern Ethiopia routes.',
+  },
+  'money-engine': {
+    title: 'FINDIT MONEY ENGINE 2070 · Discover Opportunities, Connect People & Generate Revenue',
+    description:
+      'Discover real opportunities across 15 Ethiopian sectors, connect buyers with verified suppliers, prepare quotations, and track verified ETB revenue.',
+  },
+  'paid-tasks': {
+    title: 'PAID TASKS & JOBS HUB · Real Ethiopian & Global Earning Sites | FINDIT ETHIO',
+    description:
+      'Browse real Ethiopian and global paid task websites or upload your own paid task with a small transparent finder commission.',
   },
   'motorcycles-spare-parts': {
     title: 'MOTORCYCLES & SPARE PARTS Supermarket · 30 Categories & 19 Brands | Ethio Find It',
@@ -317,9 +343,11 @@ function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   const cleanSlug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
   if (cleanSlug === 'owner' || cleanSlug === 'owner-control') return 'owner';
   if (cleanSlug === 'motor-exchange/parts' || cleanSlug.startsWith('motor-exchange/parts/')) return 'arba-minch-parts';
-  if (cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
+  if (cleanSlug === 'motor' || cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
   if (cleanSlug === 'motorcycles-spare-parts' || cleanSlug.startsWith('motorcycles-spare-parts/')) return 'motorcycles-spare-parts';
   if (cleanSlug === 'inventory-manager') return 'inventory-manager';
+  if (cleanSlug === 'money-engine' || cleanSlug.startsWith('money-engine/')) return 'money-engine';
+  if (cleanSlug === 'paid-tasks' || cleanSlug.startsWith('paid-tasks/')) return 'paid-tasks';
   if (cleanSlug === 'project-files' || cleanSlug === 'admin/project-files') return 'project-files';
   if (cleanSlug === 'admin/money-radar') return 'money-radar';
   if (cleanSlug === 'admin/growth-command') return 'growth-command';
@@ -333,6 +361,8 @@ function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   if (cleanSlug === 'deal-connector') return 'deal-connector';
   if (cleanSlug === 'global-brokers') return 'global-brokers';
   if (cleanSlug === 'sponsor') return 'sponsor';
+  if (cleanSlug === 'growth-suite' || cleanSlug === 'growth-100') return 'growth-suite';
+  if (cleanSlug.startsWith('shop/')) return 'seller-shop';
   if (cleanSlug && PUBLIC_SEO_TAB_META[cleanSlug]) {
     return cleanSlug as ActiveTab;
   }
@@ -349,6 +379,14 @@ export default function App() {
       return resolveTabFromLocation(window.location.pathname || '/', window.location.search || '');
     } catch {
       return 'marketplace';
+    }
+  });
+  const [activeSellerSlug, setActiveSellerSlug] = useState<string>(() => {
+    try {
+      const clean = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
+      return clean.toLowerCase().startsWith('shop/') ? decodeURIComponent(clean.slice(5)) : '';
+    } catch {
+      return '';
     }
   });
   const [opportunitySlug, setOpportunitySlug] = useState<string | null>(() => {
@@ -387,6 +425,8 @@ export default function App() {
     }
   });
   const [ampInitialTab, setAmpInitialTab] = useState<ArbaMinchTab>('catalog');
+  const [moneyEngineInitialTab, setMoneyEngineInitialTab] = useState<MoneyEngineTab>('mission');
+  const [paidTasksInitialTab, setPaidTasksInitialTab] = useState<PaidTasksTab>('platforms');
   const [ampCitySlug, setAmpCitySlug] = useState<string | null>(() => {
     try {
       const p = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
@@ -757,32 +797,62 @@ export default function App() {
   const fetchProducts = useCallback(async () => {
     setLoadingCatalog(true);
     try {
-      const params = new URLSearchParams();
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
-      if (selectedCategory !== 'All') params.set('category', selectedCategory);
-      if (cityFilter !== 'All') params.set('city', cityFilter);
-      if (conditionFilter !== 'All') params.set('condition', conditionFilter);
-      if (minPriceEtb.trim() && Number(minPriceEtb) > 0) params.set('minPrice', minPriceEtb.trim());
-      if (maxPriceEtb.trim() && Number(maxPriceEtb) > 0) params.set('maxPrice', maxPriceEtb.trim());
-      if (verifiedOnly) params.set('verified', '1');
-      if (sortBy) params.set('sort', sortBy);
-
-      const res = await fetch(`/api/products?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        const rows: Product[] = data.products || [];
-        setProducts(rows);
-        if (searchQuery.trim().length >= 3) {
-          trackFirstPartyAndGa4Event({
-            sessionId,
-            authToken,
-            eventType: 'search',
-            queryText: searchQuery.trim(),
-            categorySlug: selectedCategory !== 'All' ? selectedCategory : undefined,
+      const sbRows = isSupabaseConfigured
+        ? await fetchSupabaseListings({
+            search: searchQuery.trim() || undefined,
+            category: selectedCategory !== 'All' ? selectedCategory : undefined,
             city: cityFilter !== 'All' ? cityFilter : undefined,
-            searchResultsCount: rows.length,
-          });
+            condition: conditionFilter !== 'All' ? conditionFilter : undefined,
+            minPriceEtb: minPriceEtb.trim() ? Number(minPriceEtb) : undefined,
+            maxPriceEtb: maxPriceEtb.trim() ? Number(maxPriceEtb) : undefined,
+            verifiedOnly,
+          })
+        : [];
+
+      let apiRows: Product[] = [];
+      try {
+        const params = new URLSearchParams();
+        if (searchQuery.trim()) params.set('q', searchQuery.trim());
+        if (selectedCategory !== 'All') params.set('category', selectedCategory);
+        if (cityFilter !== 'All') params.set('city', cityFilter);
+        if (conditionFilter !== 'All') params.set('condition', conditionFilter);
+        if (minPriceEtb.trim() && Number(minPriceEtb) > 0) params.set('minPrice', minPriceEtb.trim());
+        if (maxPriceEtb.trim() && Number(maxPriceEtb) > 0) params.set('maxPrice', maxPriceEtb.trim());
+        if (verifiedOnly) params.set('verified', '1');
+        if (sortBy) params.set('sort', sortBy);
+
+        const res = await fetch(`/api/products?${params.toString()}`);
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const data = await res.json();
+          apiRows = data.products || [];
         }
+      } catch {
+        // Local server unavailable (e.g. static Vercel deployment) — rely on Supabase cloud rows
+      }
+
+      const combined = sbRows.length > 0 ? [...sbRows, ...apiRows] : apiRows;
+      const seenSlugs = new Set<string>();
+      const deduped: Product[] = [];
+      for (const item of combined) {
+        const key = item.slug || String(item.id);
+        if (seenSlugs.has(key)) continue;
+        seenSlugs.add(key);
+        deduped.push(item);
+      }
+
+      setProducts(deduped);
+      cacheListingsForDataSaver(deduped);
+      if (searchQuery.trim().length >= 3) {
+        trackFirstPartyAndGa4Event({
+          sessionId,
+          authToken,
+          eventType: 'search',
+          queryText: searchQuery.trim(),
+          categorySlug: selectedCategory !== 'All' ? selectedCategory : undefined,
+          city: cityFilter !== 'All' ? cityFilter : undefined,
+          searchResultsCount: deduped.length,
+        });
       }
     } finally {
       setLoadingCatalog(false);
@@ -803,6 +873,57 @@ export default function App() {
   useEffect(() => {
     testConnection().catch(() => {});
   }, []);
+
+  // Restore & subscribe to real Supabase Auth session (works standalone on Vercel)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let mounted = true;
+    getCurrentSupabaseSessionAndProfile()
+      .then((res) => {
+        if (!mounted || !res) return;
+        setAuthToken(res.token);
+        setUser(res.user);
+      })
+      .catch(() => {});
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setAuthToken(null);
+        setUser(null);
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        getCurrentSupabaseSessionAndProfile()
+          .then((res) => {
+            if (!mounted || !res) return;
+            setAuthToken(res.token);
+            setUser(res.user);
+          })
+          .catch(() => {});
+      }
+    });
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Dynamic SEO title, canonical, description, Open Graph & Twitter tags on route change
+  useEffect(() => {
+    const meta = PUBLIC_SEO_TAB_META[activeTab];
+    if (meta) {
+      applyDynamicSeo({
+        title: meta.title,
+        description: meta.description,
+        path: window.location.pathname || '/',
+      });
+    } else if (activeTab === 'marketplace') {
+      applyDynamicSeo({
+        title: 'FINDIT ETHIO · Official Marketplace & Global Platform | ethiofindit.com',
+        description:
+          'Verified Ethiopian marketplace with upfront ETB pricing across motors, electronics, real estate, coffee wholesale, and services.',
+        path: '/',
+      });
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     fetchStatus();
@@ -1198,6 +1319,10 @@ export default function App() {
                 ? '/motorcycles-spare-parts'
               : nextTab === 'inventory-manager'
                 ? '/inventory-manager'
+              : nextTab === 'money-engine'
+                ? '/money-engine'
+              : nextTab === 'paid-tasks'
+                ? '/paid-tasks'
               : nextTab === 'project-files'
                 ? '/admin/project-files'
               : nextTab === 'money-radar'
@@ -1325,11 +1450,8 @@ export default function App() {
   }
 
   async function handleLogout() {
-    if (authToken) {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      }).catch(() => {});
+    if (isSupabaseConfigured) {
+      await signOutSupabase().catch(() => {});
     }
     setAuthToken(null);
     setUser(null);
@@ -1381,7 +1503,7 @@ export default function App() {
   const t = COPY[language];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F3] dark:bg-[#0C120F] text-[#161A18] dark:text-[#F4EFE6] transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#F7F4EE] dark:bg-[#0B100D] text-[#141916] dark:text-[#F7F4EE] transition-colors">
       <TopBar
         activeTab={activeTab}
         onTabChange={handleTabNavigate}
@@ -1508,6 +1630,14 @@ export default function App() {
               setAmpProductSlug(null);
               handleTabNavigate('arba-minch-parts');
             }}
+            onOpenMoneyEngine={(t) => {
+              setMoneyEngineInitialTab(t || 'mission');
+              handleTabNavigate('money-engine');
+            }}
+            onOpenPaidTasks={(t) => {
+              setPaidTasksInitialTab(t || 'platforms');
+              handleTabNavigate('paid-tasks');
+            }}
           />
         )}
 
@@ -1620,6 +1750,57 @@ export default function App() {
             initialProductSlug={ampProductSlug}
             onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
+            onBack={() => handleTabNavigate('marketplace')}
+          />
+        )}
+
+        {activeTab === 'money-engine' && (
+          <MoneyEngine2070Portal
+            language={language}
+            user={user}
+            authToken={authToken}
+            initialTab={moneyEngineInitialTab}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'paid-tasks' && (
+          <PaidTasksPortal
+            language={language}
+            user={user}
+            authToken={authToken}
+            initialTab={paidTasksInitialTab}
+            onNotify={notify}
+            onBack={() => handleTabNavigate('marketplace')}
+          />
+        )}
+
+        {activeTab === 'growth-suite' && (
+          <MarketplaceGrowthSuite
+            language={language}
+            currency={currency}
+            rates={rates}
+            products={products}
+            categories={categories}
+            onNavigateCatalog={({ city, category }) => {
+              if (city) setCityFilter(city);
+              if (category) setSelectedCategory(category);
+              handleTabNavigate('marketplace');
+            }}
+            onNotify={notify}
+            onBack={() => handleTabNavigate('marketplace')}
+          />
+        )}
+
+        {activeTab === 'seller-shop' && (
+          <SellerMiniStorefront
+            sellerSlug={activeSellerSlug || 'ethiofindit'}
+            products={products}
+            currency={currency}
+            rates={rates}
+            language={language}
+            onSelectProduct={handleSelectProduct}
             onBack={() => handleTabNavigate('marketplace')}
           />
         )}
@@ -1762,6 +1943,14 @@ export default function App() {
               setAmpProductSlug(null);
               handleTabNavigate('arba-minch-parts');
             }}
+            onOpenMoneyEngine={(t) => {
+              setMoneyEngineInitialTab(t || 'mission');
+              handleTabNavigate('money-engine');
+            }}
+            onOpenPaidTasks={(t) => {
+              setPaidTasksInitialTab(t || 'platforms');
+              handleTabNavigate('paid-tasks');
+            }}
           />
         )}
 
@@ -1815,6 +2004,7 @@ export default function App() {
             }}
             onOpenPolicy={openPolicy}
             onNotify={notify}
+            language={language}
           />
         )}
 
@@ -2210,7 +2400,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="bg-[#0F291E] dark:bg-[#08100C] text-[#FAF8F3] border-t border-[#1E4433] dark:border-[#1B2B23]">
+      <footer className="bg-[#0B100D] dark:bg-[#080C0A] text-[#F7F4EE] border-t border-[#C5A059]/20">
         {/* Mobile Streamlined Compact Footer (< md) */}
         <div className="block md:hidden px-4 pt-6 pb-24 space-y-4 max-w-lg mx-auto text-xs">
           {/* Brand & Concise Summary */}
@@ -2468,6 +2658,17 @@ export default function App() {
                 <button type="button" onClick={() => openPolicy('terms')} className="text-left hover:text-[#E2BC5B]">
                   Terms of Service
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaidTasksInitialTab('platforms');
+                    handleTabNavigate('paid-tasks');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="text-left text-emerald-300 hover:text-amber-300 font-semibold"
+                >
+                  Paid Tasks &amp; Jobs Hub
+                </button>
                 <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="text-left hover:text-[#E2BC5B]">
                   Sitemap XML
                 </a>
@@ -2509,6 +2710,9 @@ export default function App() {
                 </a>
                 <a href="/motor-exchange/parts" onClick={(e) => { e.preventDefault(); handleTabNavigate('arba-minch-parts'); }} className="hover:text-[#E2BC5B] font-semibold text-[#FAF8F3]">
                   Arba Minch Motor Parts Distribution (50 Categories)
+                </a>
+                <a href="/money-engine" onClick={(e) => { e.preventDefault(); setMoneyEngineInitialTab('mission'); handleTabNavigate('money-engine'); }} className="hover:text-[#38BDF8] font-semibold text-[#F2CA52]">
+                  FINDIT MONEY ENGINE 2070 (15 Sectors &amp; Revenue)
                 </a>
                 <a href="/inventory-manager" onClick={(e) => { e.preventDefault(); handleTabNavigate('inventory-manager'); }} className="hover:text-teal-300 font-medium text-teal-200">
                   CHATGPT — FINDIT INVENTORY MANAGER
@@ -2622,7 +2826,7 @@ export default function App() {
       {/* Mobile Fixed Native-Style Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#FAF8F3]/95 dark:bg-[#131B17]/95 backdrop-blur-md border-t border-[#E3DDD0] dark:border-[#24342C] grid grid-cols-5 items-center px-1"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#F7F4EE]/95 dark:bg-[#0B100D]/95 backdrop-blur-md border-t border-[#E4DDD0] dark:border-white/10 grid grid-cols-5 items-center px-1"
       >
         <button
           type="button"
@@ -2755,6 +2959,17 @@ export default function App() {
         onToggleWishlist={handleToggleWishlist}
         onOpenEarnWithFindit={() => handleTabNavigate('earn-with-findit')}
         onNotify={notify}
+        allProducts={products}
+        onOpenSellerShop={(slug) => {
+          setSelectedProduct(null);
+          setActiveSellerSlug(slug);
+          setActiveTab('seller-shop');
+          try {
+            window.history.pushState({}, '', `/shop/${encodeURIComponent(slug)}`);
+          } catch {
+            // ignore
+          }
+        }}
       />
 
       <DiscoveryDetailModal
@@ -3237,6 +3452,13 @@ export default function App() {
         <Send className="w-3.5 h-3.5 shrink-0" />
         <span>{language === 'am' ? 'እገዛ? በቴሌግራም ያውሩ' : 'Telegram Help'}</span>
       </a>
+
+      <ExitIntentDealsPrompt
+        language={language}
+        currentQuery={searchQuery}
+        currentCity={cityFilter}
+        onNotify={notify}
+      />
 
       {!analyticsNoticeDismissed && (
         <div

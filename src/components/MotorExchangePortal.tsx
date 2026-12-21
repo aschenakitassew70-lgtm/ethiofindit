@@ -217,7 +217,7 @@ interface AdminReportData {
   reviewQueue: Array<Record<string, unknown>>;
 }
 
-const HERO_IMAGE = '/src/assets/images/motor_hero_2070_1797686033016.jpg';
+const HERO_IMAGE = '/src/assets/images/motor_atelier_hero_luxury_1797841336834.jpg';
 
 const GROUP_TABS: Array<{ key: string; labelEn: string; labelAm: string }> = [
   { key: 'all', labelEn: 'All 15 Categories', labelAm: 'ሁሉም 15 ምድቦች' },
@@ -1290,22 +1290,22 @@ export function MotorExchangePortal({
   const missingGap = Math.max(0, targetCount - qualifiedTotal);
 
   return (
-    <div className="min-h-screen bg-[#07090D] text-[#E6ECF4] selection:bg-[#2F8EFF]/35 selection:text-white">
+    <div className="min-h-screen bg-[#0B100D] text-[#EAE6DE] selection:bg-[#C5A059]/30 selection:text-[#F7F4EE]">
       {/* Slim Section Return Bar + Buyer / Admin Tab Switch */}
-      <div className="border-b border-white/8 bg-[#0A0E14]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-4">
+      <div className="border-b border-white/10 bg-[#0E1411]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A6B2C2] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F8EFF] rounded px-1.5 py-1"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A8ABA5] hover:text-[#F7F4EE] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059] rounded px-1.5 py-1"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5 stroke-[1.5]" />
               <span>{isAm ? 'ወደ ገበያ ተመለስ' : 'Back to Marketplace'}</span>
             </button>
             <span className="text-white/20" aria-hidden="true">/</span>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52A4FF] truncate">
-              <Motorbike className="w-3.5 h-3.5 shrink-0" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#DFC48C] truncate">
+              <Motorbike className="w-3.5 h-3.5 shrink-0 stroke-[1.5]" />
               <span>Motor Exchange</span>
             </span>
           </div>
@@ -1823,33 +1823,36 @@ export function MotorExchangePortal({
         </section>
       ) : (
         <>
-          {/* HERO SHOWCASE */}
-          <section className="relative overflow-hidden border-b border-white/8">
+          {/* HERO SHOWCASE — LUXURY AUTOMOTIVE EDITORIAL */}
+          <section className="relative overflow-hidden bg-[#0B100D] border-b border-[#C5A059]/20">
             <div className="absolute inset-0">
               <MotorImage
                 src={HERO_IMAGE}
-                alt="Obsidian black and brushed silver electric sport motorcycle in dark studio lighting"
-                className="w-full h-full object-cover object-center"
+                alt="Matte obsidian black and brushed champagne gold flagship motorcycle in a minimalist concrete gallery under soft skylight"
+                className="w-full h-full object-cover object-center scale-[1.01]"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#07090D]/95 via-[#07090D]/74 to-[#07090D]/28" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#07090D] via-transparent to-[#07090D]/40" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#0B100D]/95 via-[#0B100D]/72 to-[#0B100D]/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B100D] via-transparent to-[#0B100D]/45" />
             </div>
 
-            <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-20 lg:py-24">
+            <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 lg:py-28">
               <div className="max-w-2xl">
-                <p className="text-xs font-medium tracking-wide text-[#52A4FF] mb-3">
-                  {isAm ? 'ኢትዮጵያ · አውቶሞቲቭ ኤክስቼንጅ' : 'Verified <=7d Fresh Inventory · Ethiopia'}
-                </p>
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight text-white leading-[1.08] [text-wrap:balance]">
-                  {isAm ? 'ፋይንድኢት ሞተር ኤክስቼንጅ 2070' : 'Findit Motor Exchange 2070'}
+                <div className="flex items-center gap-3 mb-4">
+                  <span className="h-px w-8 bg-[#C5A059]" aria-hidden="true" />
+                  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#DFC48C]">
+                    {isAm ? 'ኢትዮጵያ · አውቶሞቲቭ ኤክስቼንጅ' : 'Verified ≤7d Fresh Inventory · Ethiopia'}
+                  </p>
+                </div>
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.75rem] font-medium tracking-[-0.025em] text-[#F7F4EE] leading-[1.05] [text-wrap:balance]">
+                  {isAm ? 'ፋይንድኢት ሞተር ኤክስቼንጅ 2070' : 'FINDIT MOTOR EXCHANGE 2070'}
                 </h1>
-                <p className="mt-4 text-base sm:text-lg text-[#C4CCD8] leading-relaxed max-w-xl">
+                <p className="mt-5 text-[15px] sm:text-lg text-[#C9C6BE] leading-relaxed max-w-xl font-normal">
                   {isAm
                     ? 'ስፖርት፣ ኤሌክትሪክ፣ ባጃጅ፣ መለዋወጫ፣ ሄልሜት እና የተረጋገጠ የጥገና አገልግሎት በግልጽ ዋጋ።'
-                    : 'Fresh verified motorcycles, scooters, electric three-wheelers, spare parts, and AI resale valuation across Ethiopian markets.'}
+                    : 'Curated motorcycles, electric commuters, three-wheelers, genuine spare parts, and AI-guided resale valuation across Ethiopian markets.'}
                 </p>
 
-                {/* Quick Hero Search Form */}
+                {/* Seamlessly Integrated Translucent Glass Search Capsule */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1857,51 +1860,51 @@ export function MotorExchangePortal({
                     const el = document.getElementById('motor-exchange-inventory');
                     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  className="mt-7 flex flex-col sm:flex-row gap-2.5 max-w-xl"
+                  className="mt-9 flex flex-col sm:flex-row items-stretch p-1.5 rounded-2xl bg-[#0B100D]/68 backdrop-blur-md border border-[#F7F4EE]/15 focus-within:border-[#C5A059]/65 transition-colors max-w-xl shadow-[0_24px_60px_-24px_rgba(0,0,0,0.75)] gap-1.5"
                 >
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-[#8B97A8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <div className="relative flex-1 flex items-center">
+                    <Search className="w-4 h-4 text-[#DFC48C]/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none stroke-[1.5]" />
                     <input
                       type="search"
                       value={searchInput}
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder={isAm ? 'ብራንድ፣ ሞዴል ወይም ከተማ ፈልግ...' : 'Search Bajaj, TVS Apache, Yamaha, Electric, Piaggio...'}
                       aria-label="Search motorcycles, parts, and services"
-                      className="w-full h-12 pl-10 pr-4 rounded-xl bg-[#0E131B]/95 border border-white/15 text-sm text-white placeholder:text-[#7D8A9C] focus:outline-none focus:border-[#2F8EFF] focus:ring-1 focus:ring-[#2F8EFF]"
+                      className="w-full h-11 pl-10 pr-4 rounded-xl bg-transparent text-sm text-[#F7F4EE] placeholder:text-[#8C948E] focus:outline-none"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="h-12 px-6 rounded-xl bg-[#2F8EFF] hover:bg-[#499DFF] text-[#05080D] text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#82BDFF]"
+                    className="h-11 px-6 rounded-xl bg-[#C5A059] hover:bg-[#DFC48C] text-[#0B100D] text-xs font-semibold tracking-[0.04em] uppercase transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFC48C]"
                   >
                     {isAm ? 'ፈልግ' : 'Search Inventory'}
                   </button>
                 </form>
 
-                <div className="mt-6 flex flex-wrap items-center gap-4 text-xs text-[#A6B2C2]">
+                <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#A8ABA5]">
                   <button
                     type="button"
                     onClick={() => {
                       const el = document.getElementById('motor-exchange-showcase');
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
-                    className="text-white hover:text-[#52A4FF] underline underline-offset-4 decoration-white/30 hover:decoration-[#52A4FF] transition-colors cursor-pointer"
+                    className="text-[#F7F4EE] hover:text-[#DFC48C] underline underline-offset-[6px] decoration-[#C5A059]/60 hover:decoration-[#DFC48C] transition-colors cursor-pointer"
                   >
                     {isAm ? 'ምርጥ እድሎችን ይመልከቱ' : 'Explore 10 Exchange Sections'}
                   </button>
-                  <span aria-hidden="true">·</span>
+                  <span className="text-[#C5A059]/45" aria-hidden="true">·</span>
                   <button
                     type="button"
                     onClick={() => selectCategoryAndScroll('electric')}
-                    className="text-[#C4CCD8] hover:text-[#52A4FF] transition-colors cursor-pointer"
+                    className="text-[#C9C6BE] hover:text-[#DFC48C] transition-colors cursor-pointer"
                   >
-                    Electric motorcycles
+                    Electric
                   </button>
-                  <span aria-hidden="true">·</span>
+                  <span className="text-[#C5A059]/45" aria-hidden="true">·</span>
                   <button
                     type="button"
                     onClick={() => selectCategoryAndScroll('three-wheel')}
-                    className="text-[#C4CCD8] hover:text-[#52A4FF] transition-colors cursor-pointer"
+                    className="text-[#C9C6BE] hover:text-[#DFC48C] transition-colors cursor-pointer"
                   >
                     Three-wheel Bajaj
                   </button>
@@ -1911,34 +1914,34 @@ export function MotorExchangePortal({
           </section>
 
           {/* LIVE METRICS + 100-LISTING FRESHNESS TARGET TRACKER */}
-          <section className="border-b border-white/8 bg-[#0B0F16]">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-white/8">
+          <section className="border-b border-white/10 bg-[#0E1411]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-white/8">
               <div className="py-5 pr-4 lg:pr-6">
-                <p className="text-xs text-[#8B97A8]">Fresh Qualified (&lt;=7d)</p>
-                <p className="mt-1 text-2xl sm:text-3xl font-semibold text-white font-mono tabular-nums">
-                  {qualifiedTotal} <span className="text-sm font-normal text-[#7D8A9C]">/ {targetCount}</span>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#8C948E]">Fresh Qualified (≤7d)</p>
+                <p className="mt-1.5 text-2xl sm:text-3xl font-medium text-[#F7F4EE] font-mono tabular-nums">
+                  {qualifiedTotal} <span className="text-sm font-normal text-[#8C948E]">/ {targetCount}</span>
                 </p>
                 {missingGap > 0 && (
-                  <p className="mt-0.5 text-[11px] text-[#8B97A8]">
+                  <p className="mt-0.5 text-[11px] text-[#8C948E]">
                     {missingGap} open slots (real-source gated)
                   </p>
                 )}
               </div>
               <div className="py-5 pl-4 lg:px-6">
-                <p className="text-xs text-[#8B97A8]">{isAm ? 'ኤሌክትሪክ ሞዴሎች' : 'Electric & EV Models'}</p>
-                <p className="mt-1 text-2xl sm:text-3xl font-semibold text-[#52A4FF] font-mono tabular-nums">
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#8C948E]">{isAm ? 'ኤሌክትሪክ ሞዴሎች' : 'Electric & EV Models'}</p>
+                <p className="mt-1.5 text-2xl sm:text-3xl font-medium text-[#6FB5AC] font-mono tabular-nums">
                   {stats.electricCount}
                 </p>
               </div>
               <div className="py-5 pr-4 lg:px-6">
-                <p className="text-xs text-[#8B97A8]">{isAm ? 'የተረጋገጡ ሻጮች' : 'Verified / Checked'}</p>
-                <p className="mt-1 text-2xl sm:text-3xl font-semibold text-white font-mono tabular-nums">
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#8C948E]">{isAm ? 'የተረጋገጡ ሻጮች' : 'Verified / Checked'}</p>
+                <p className="mt-1.5 text-2xl sm:text-3xl font-medium text-[#DFC48C] font-mono tabular-nums">
                   {stats.verifiedCount}
                 </p>
               </div>
               <div className="py-5 pl-4 lg:pl-6">
-                <p className="text-xs text-[#8B97A8]">{isAm ? 'የተሸፈኑ ከተሞች' : 'Ethiopian Cities'}</p>
-                <p className="mt-1 text-2xl sm:text-3xl font-semibold text-white font-mono tabular-nums">
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#8C948E]">{isAm ? 'የተሸፈኑ ከተሞች' : 'Ethiopian Cities'}</p>
+                <p className="mt-1.5 text-2xl sm:text-3xl font-medium text-[#F7F4EE] font-mono tabular-nums">
                   {stats.citiesCount}
                 </p>
               </div>
@@ -1947,26 +1950,26 @@ export function MotorExchangePortal({
 
           {/* 10 CURATED EXCHANGE SECTIONS SHELF (Sections 1-9 + Section 10 Comparison) */}
           {sectionsData && (
-            <section id="motor-exchange-showcase" className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-6">
+            <section id="motor-exchange-showcase" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-6">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
                 <div>
-                  <p className="text-xs font-medium text-[#52A4FF] mb-1">AI Price &amp; Opportunity Intelligence</p>
-                  <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+                  <p className="text-[11px] uppercase tracking-[0.16em] font-medium text-[#C5A059] mb-1.5">AI Price &amp; Opportunity Intelligence</p>
+                  <h2 className="font-display text-2xl sm:text-3xl font-medium text-[#F7F4EE] tracking-tight">
                     Market Intelligence Highlights
                   </h2>
-                  <p className="mt-1 text-xs text-[#8B97A8]">{activeShowcaseMeta.subtitleEn}</p>
+                  <p className="mt-1 text-xs text-[#8C948E]">{activeShowcaseMeta.subtitleEn}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => selectSectionAndFilter(activeShowcaseMeta.filterKey)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52A4FF] hover:text-[#82BDFF] cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#DFC48C] hover:text-[#F7F4EE] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   <span>Filter full grid by {activeShowcaseMeta.labelEn.replace(/^\d+\.\s*/, '')}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <ArrowUpRight className="w-3.5 h-3.5 stroke-[1.5]" />
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-5">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-5 luxury-ribbon-scroll">
                 {SHOWCASE_SECTIONS.map((sec) => (
                   <button
                     key={sec.key}
@@ -1974,8 +1977,8 @@ export function MotorExchangePortal({
                     onClick={() => setActiveShowcaseTab(sec.key)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                       activeShowcaseTab === sec.key
-                        ? 'bg-[#2F8EFF] border-[#2F8EFF] text-[#05080D]'
-                        : 'bg-[#0E131B] border-white/10 text-[#A6B2C2] hover:text-white'
+                        ? 'bg-[#C5A059] border-[#C5A059] text-[#0B100D]'
+                        : 'bg-[#101713] border-white/10 text-[#A8ABA5] hover:text-[#F7F4EE] hover:border-[#C5A059]/40'
                     }`}
                   >
                     {sec.labelEn}

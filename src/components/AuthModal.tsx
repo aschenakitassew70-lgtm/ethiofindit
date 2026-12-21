@@ -22,6 +22,13 @@ import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { auth } from '../lib/firebase';
 import { ADMIN_PHONE_LOCAL, formatMoney, SUPPORT_EMAIL, SUPPORT_PHONE } from '../lib/i18n';
+import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabase';
+import {
+  fetchSupabaseOrdersForCurrentUser,
+  signInWithSupabase,
+  signUpWithSupabase,
+  trackSupabaseGuestOrder,
+} from '../services/supabaseMarketplace';
 import type { CurrencyCode, MarketplaceUser, Order, SellerNotification } from '../types/marketplace';
 
 interface AuthModalProps {
@@ -117,20 +124,17 @@ export function AuthModal({
     };
   }, [open]);
 
-  // Fetch orders and notifications when user is signed in
+  // Fetch authenticated buyer orders from Supabase when signed in
   useEffect(() => {
-    if (!open || !authToken) return;
-    const headers = { Authorization: `Bearer ${authToken}` };
-    Promise.all([
-      fetch('/api/orders', { headers }).then((r) => r.json()),
-      fetch('/api/notifications', { headers }).then((r) => r.json()),
-    ])
-      .then(([ordData, notifData]) => {
-        if (Array.isArray(ordData.orders)) setOrders(ordData.orders);
-        if (Array.isArray(notifData.notifications)) setNotifications(notifData.notifications);
-      })
-      .catch(() => {});
-  }, [open, authToken]);
+    if (!open || !user) return;
+    if (isSupabaseConfigured) {
+      fetchSupabaseOrdersForCurrentUser()
+        .then((rows) => setOrders(rows))
+        .catch(() => {});
+      return;
+    }
+    setOrders([]);
+  }, [open, user, authToken]);
 
   if (!open) return null;
 
@@ -176,23 +180,18 @@ export function AuthModal({
       setLoginError('Email and password are required.');
       return;
     }
+    if (!isSupabaseConfigured) {
+      setLoginError(getSupabaseConfigError());
+      return;
+    }
     setLoginSubmitting(true);
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setLoginError(data.error || 'Sign in failed. Check credentials.');
-        return;
-      }
-      onAuthSuccess(data.token, data.user);
-      onNotify(`Welcome back, ${data.user.name}.`);
+      const result = await signInWithSupabase(loginEmail.trim(), loginPassword);
+      onAuthSuccess(result.token, result.user);
+      onNotify(`Welcome back, ${result.user.name}.`);
       onClose();
-    } catch {
-      setLoginError('Network error connecting to authentication server.');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Sign in failed. Check your email and password.');
     } finally {
       setLoginSubmitting(false);
     }
@@ -353,44 +352,45 @@ export function AuthModal({
       return;
     }
 
+    if (!isSupabaseConfigured) {
+      setGeneralError(getSupabaseConfigError());
+      return;
+    }
+
     setSubmitting(true);
     try {
       const cleanPhone = phone.trim().replace(/[\s-]/g, '');
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          businessName: role === 'seller' ? (businessName.trim() || name.trim()) : undefined,
-          businessCategory: role === 'seller' ? businessCategory : undefined,
-          email: email.trim().toLowerCase(),
-          password,
-          phone: cleanPhone,
-          city: city.trim() || 'Addis Ababa',
-          country: 'Ethiopia',
-          role,
-        }),
+      const result = await signUpWithSupabase({
+        email: email.trim().toLowerCase(),
+        password,
+        fullName: name.trim(),
+        phone: cleanPhone,
+        operatingCity: city.trim() || 'Addis Ababa',
+        accountType: role,
+        businessName: role === 'seller' ? (businessName.trim() || name.trim()) : undefined,
+        businessCategory: role === 'seller' ? businessCategory : undefined,
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        setGeneralError(data.error || 'Registration failed. Please check inputs.');
+      if (result.needsEmailConfirmation) {
+        setGeneralError(
+          'Account created! Please check your email inbox to confirm your address, then switch to Sign In.'
+        );
+        onNotify('Confirmation email sent. Verify your email to sign in.');
         return;
       }
 
-      // Successful registration confirmed by server
       setRegSuccess({
-        user: data.user,
-        token: data.token,
+        user: result.user,
+        token: result.token,
         role,
       });
       onNotify(
         role === 'seller'
-          ? 'Seller storefront registered! Pending Admin approval.'
+          ? 'Seller storefront created in cloud database!'
           : 'Buyer account created successfully.'
       );
-    } catch {
-      setGeneralError('Network error connecting to registration server.');
+    } catch (err) {
+      setGeneralError(err instanceof Error ? err.message : 'Registration failed. Please check your details.');
     } finally {
       setSubmitting(false);
     }
@@ -406,28 +406,26 @@ export function AuthModal({
   async function handleGuestTrack(e: React.FormEvent) {
     e.preventDefault();
     setTrackError('');
-    if (!trackOrderNum.trim()) {
-      setTrackError('Enter your Order Number (e.g. FE-2026-...).');
+    if (!trackOrderNum.trim() || !trackPhone.trim()) {
+      setTrackError('Enter both your Order Code (e.g. EF-20261221-1234) and phone or email.');
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      setTrackError(getSupabaseConfigError());
       return;
     }
     setTrackSubmitting(true);
     try {
-      const res = await fetch(
-        `/api/orders?orderNumber=${encodeURIComponent(trackOrderNum.trim())}&phone=${encodeURIComponent(
-          trackPhone.trim()
-        )}`
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        setTrackError(data.error || 'No matching order found for this number.');
+      const matchedOrder = await trackSupabaseGuestOrder(trackOrderNum.trim(), trackPhone.trim());
+      if (!matchedOrder) {
+        setOrders([]);
+        setTrackError('No order found matching that order code and phone/email combination.');
         return;
       }
-      setOrders(data.orders || []);
-      if (!data.orders || data.orders.length === 0) {
-        setTrackError('No order found matching this number and phone combination.');
-      }
-    } catch {
-      setTrackError('Error retrieving order details.');
+      setOrders([matchedOrder]);
+    } catch (err) {
+      setOrders([]);
+      setTrackError(err instanceof Error ? err.message : 'Unable to retrieve order details.');
     } finally {
       setTrackSubmitting(false);
     }
@@ -1282,25 +1280,25 @@ export function AuthModal({
                     )}
                     <div>
                       <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
-                        Order Number *
+                        Order Code *
                       </label>
                       <input
                         required
                         value={trackOrderNum}
                         onChange={(e) => setTrackOrderNum(e.target.value)}
-                        placeholder="e.g. FE-2026-..."
+                        placeholder="e.g. EF-20261221-1234"
                         className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0D1310] border border-[#DDD5C4] dark:border-[#24322A] rounded-xl text-[#161A18] dark:text-white font-mono outline-none"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
-                        Buyer Phone Number *
+                        Phone or Email Used on Order *
                       </label>
                       <input
                         required
                         value={trackPhone}
                         onChange={(e) => setTrackPhone(e.target.value)}
-                        placeholder="e.g. 0911223344"
+                        placeholder="e.g. 0911223344 or you@domain.com"
                         className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0D1310] border border-[#DDD5C4] dark:border-[#24322A] rounded-xl text-[#161A18] dark:text-white font-mono outline-none"
                       />
                     </div>

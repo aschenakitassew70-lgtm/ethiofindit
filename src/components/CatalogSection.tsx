@@ -54,6 +54,26 @@ import { DynamicShoppingShelves } from './ShoppingShelves';
 import { BudgetShopStudio } from './BudgetShopStudio';
 import { MotorcyclesHomepagePromoCard } from './MotorcyclesSupermarketIcons';
 import { ArbaMinchPartsPromoCard } from './ArbaMinchPartsIcons';
+import { MoneyEngine2070PromoCard } from './MoneyEngine2070Icons';
+import { PaidTasksPromoCard } from './PaidTasksIcons';
+import { ListingContactActions } from './ListingContactActions';
+import { ETHIOPIAN_DISCOVERY_CITIES } from '../lib/marketplaceI18n';
+import {
+  PredictiveSearchEnhancer,
+  RecentlyViewedBar,
+  RecommendationCarousels,
+  SmartFiltersPanel,
+} from './SmartDiscoveryEnhancements';
+import {
+  BuyerRequestsBoard,
+  FairDealPriceRadar,
+  LiveProofOfLifeBadge,
+  VoiceSearchButton,
+} from './NextGenMarketplaceFeatures';
+import {
+  AutonomousDealFinderBar,
+  MarketDemandRadarTicker,
+} from './AutonomousCommerceModules';
 
 interface CatalogSectionProps {
   products: Product[];
@@ -114,6 +134,8 @@ interface CatalogSectionProps {
   onOpenInventoryManager?: () => void;
   onOpenMotorExchange?: () => void;
   onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
+  onOpenMoneyEngine?: (initialTab?: 'mission' | 'revenue') => void;
+  onOpenPaidTasks?: (initialTab?: 'platforms' | 'tasks' | 'upload' | 'admin') => void;
   catalogVersion?: number;
 }
 
@@ -191,6 +213,8 @@ export function CatalogSection({
   onOpenInventoryManager,
   onOpenMotorExchange,
   onOpenArbaMinchParts,
+  onOpenMoneyEngine,
+  onOpenPaidTasks,
   catalogVersion = 0,
 }: CatalogSectionProps) {
   const t = COPY[language];
@@ -472,35 +496,33 @@ export function CatalogSection({
 
   return (
     <div className="space-y-12 pb-20">
-      {/* 1. LIVE AUTONOMOUS COMMERCE STATUS BAR */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#06140D] border border-[#1C3D2C] text-xs font-mono text-[#E4DED2] shadow-sm">
-          <div className="flex items-center gap-2.5 truncate">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+      {/* 1. QUIET ARCHITECTURAL AUTONOMOUS COMMERCE STRIP */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 rounded-xl bg-[#0B100D] dark:bg-[#0E1612] border border-[#1E3328] dark:border-[#C5A059]/20 text-[11px] text-[#D8D4CB]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#6FB5AC] shrink-0" aria-hidden="true" />
+            <span className="text-[#DFC48C] font-medium tracking-[0.06em] uppercase shrink-0">
+              {isAm ? '24/7 AI ንግድ አውቶፓይለት' : 'FINDIT 24/7 Autonomous Commerce'}
             </span>
-            <span className="text-[#E2BC5B] font-bold shrink-0">
-              {isAm ? '24/7 AI ንግድ አውቶፓይለት፡' : 'FINDIT 24/7 AUTONOMOUS COMMERCE:'}
-            </span>
-            <span className="text-[#B7CFC3] truncate">
+            <span className="text-white/20 shrink-0 hidden sm:inline" aria-hidden="true">|</span>
+            <span className="text-[#A8B2AC] truncate">
               {isAm
                 ? '12 ልዩ AI ወኪሎች በአዲስ አበባ፣ ሀዋሳ፣ አርባ ምንጭ እና አዳማ ንቁ ናቸው'
-                : '12 Specialized AI Agents Active · Live Search Grounded · Addis Ababa · Hawassa · Arba Minch · Adama'}
+                : '12 Specialized AI Agents · Live Search Grounded · Addis Ababa · Hawassa · Arba Minch · Adama'}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline-block text-[#8EAB9C]">
-              {isAm ? 'የተረጋገጡ ከፍተኛ ንብረቶች፡ 421.7M ETB' : 'Audited Assets: 421.7M ETB'}
+          <div className="flex items-center gap-4 shrink-0">
+            <span className="hidden md:inline-block font-mono tabular-nums text-[#8C948E]">
+              {isAm ? 'የተረጋገጡ ንብረቶች፡ 421.7M ETB' : 'Audited Assets · 421.7M ETB'}
             </span>
             {onOpenAiAutopilot && (
               <button
                 type="button"
                 onClick={onOpenAiAutopilot}
-                className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#C59B38] text-[#070E0B] hover:bg-[#D8AD47] transition-all flex items-center gap-1 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#C5A059]/45 text-[11px] font-medium text-[#DFC48C] hover:bg-[#C5A059] hover:text-[#0B100D] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Sparkles className="w-3 h-3" />
+                <Sparkles className="w-3 h-3 stroke-[1.5]" />
                 <span>{isAm ? 'አውቶፓይለት ክፈት' : 'Open Autopilot'}</span>
               </button>
             )}
@@ -582,6 +604,26 @@ export function CatalogSection({
           language={language}
           onOpenPortal={onOpenArbaMinchParts}
         />
+      )}
+
+      {/* 3D. FINDIT MONEY ENGINE 2070 */}
+      {onOpenMoneyEngine && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <MoneyEngine2070PromoCard
+            language={language}
+            onOpenPortal={onOpenMoneyEngine}
+          />
+        </div>
+      )}
+
+      {/* 3E. PAID TASKS & JOBS HUB */}
+      {onOpenPaidTasks && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <PaidTasksPromoCard
+            onOpenHub={() => onOpenPaidTasks('platforms')}
+            onOpenUpload={() => onOpenPaidTasks('upload')}
+          />
+        </div>
       )}
 
       {/* 4. VISUAL ONE-TAP CATEGORY GRID */}
@@ -718,6 +760,7 @@ export function CatalogSection({
               <ProductCard
                 key={`showcase-${showcaseTab}-${product.id}`}
                 product={product}
+                allProducts={products}
                 language={language}
                 currency={currency}
                 rates={rates}
@@ -1313,9 +1356,9 @@ export function CatalogSection({
                 className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
               >
                 <option value="All">All Cities ({products.length})</option>
-                {['Arba Minch', 'Addis Ababa', 'Hawassa', 'Bahir Dar', 'Adama', 'Dire Dawa', 'Mekelle', 'Jimma', 'Gondar'].map((c) => (
-                  <option key={c} value={c}>
-                    {c} ({liveFilterCounts.cityCounts[c] ?? 0})
+                {ETHIOPIAN_DISCOVERY_CITIES.map((c) => (
+                  <option key={c} value={c === 'Other' ? '' : c}>
+                    {c}{c !== 'Other' ? ` (${liveFilterCounts.cityCounts[c] ?? 0})` : ''}
                   </option>
                 ))}
               </select>
@@ -1330,11 +1373,11 @@ export function CatalogSection({
                 className="w-full px-3 py-2 text-xs bg-[#FAF8F3] dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] rounded-lg text-[#161A18] dark:text-[#FAF8F3] outline-none"
               >
                 <option value="All">All Conditions</option>
-                <option value="Brand New">Brand New</option>
-                <option value="Like New">Like New</option>
-                <option value="Refurbished">Refurbished</option>
-                <option value="Used - Good">Used - Good</option>
-                <option value="Ready to Move">Ready to Move</option>
+                <option value="new">Brand New</option>
+                <option value="locally_used">Locally Used</option>
+                <option value="foreign_used">Foreign Used</option>
+                <option value="Brand New">Brand New (Legacy)</option>
+                <option value="Used - Good">Used - Good (Legacy)</option>
               </select>
             </div>
             <div>
@@ -1426,6 +1469,59 @@ export function CatalogSection({
           </div>
         )}
 
+        {/* Additive Smart Predictive Search + Voice Search + Smart Filters Panel */}
+        <div className="space-y-3 mb-5">
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0">
+              <PredictiveSearchEnhancer
+                searchQuery={searchQuery}
+                onSearchChange={onSearchChange}
+                products={products}
+                categories={categories}
+                currency={currency}
+                rates={rates}
+                language={language}
+                cityFilter={cityFilter}
+                selectedCategory={selectedCategory}
+                onSelectCategory={(slug) => onCategoryChange(slug)}
+                onSelectProduct={onSelectProduct}
+                onNotify={onNotify || (() => {})}
+              />
+            </div>
+            <VoiceSearchButton
+              language={language}
+              onTranscript={(spoken) => onSearchChange(spoken)}
+              onNotify={onNotify}
+            />
+          </div>
+          <SmartFiltersPanel
+            language={language}
+            cityFilter={cityFilter}
+            onCityChange={onCityFilterChange}
+            minPrice={minPriceEtb}
+            maxPrice={maxPriceEtb}
+            onMinPriceChange={(v) => onMinPriceChange?.(v)}
+            onMaxPriceChange={(v) => onMaxPriceChange?.(v)}
+            conditionFilter={conditionFilter}
+            onConditionChange={onConditionFilterChange}
+            verifiedOnly={verifiedOnly}
+            onVerifiedOnlyChange={(v) => onVerifiedOnlyChange?.(v)}
+            minRating={0}
+            onMinRatingChange={() => {}}
+            negotiableOnly={false}
+            onNegotiableOnlyChange={() => {}}
+            onResetAll={() => {
+              onSearchChange('');
+              onCategoryChange('All');
+              onCityFilterChange('All');
+              onConditionFilterChange('All');
+              onMinPriceChange?.('');
+              onMaxPriceChange?.('');
+              onVerifiedOnlyChange?.(false);
+            }}
+          />
+        </div>
+
         {/* Product Grid */}
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1483,6 +1579,7 @@ export function CatalogSection({
               <ProductCard
                 key={product.id}
                 product={product}
+                allProducts={products}
                 language={language}
                 currency={currency}
                 rates={rates}
@@ -1625,6 +1722,41 @@ export function CatalogSection({
         </section>
       )}
 
+      {/* Additive Amazon-Style Smart Recommendations, Autonomous Commerce & Reverse Marketplace */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
+        <MarketDemandRadarTicker
+          products={products}
+          currency={currency}
+          rates={rates}
+          language={language}
+        />
+        <AutonomousDealFinderBar
+          products={products}
+          currency={currency}
+          rates={rates}
+          language={language}
+          onSelectProduct={onSelectProduct}
+          onNotify={onNotify || (() => {})}
+        />
+        <RecentlyViewedBar
+          products={products}
+          currency={currency}
+          rates={rates}
+          language={language}
+          onSelectProduct={onSelectProduct}
+        />
+        <RecommendationCarousels
+          products={products}
+          cityFilter={cityFilter}
+          currency={currency}
+          rates={rates}
+          language={language}
+          onSelectProduct={onSelectProduct}
+          onNotify={onNotify}
+        />
+        <BuyerRequestsBoard language={language} onNotify={onNotify || (() => {})} />
+      </div>
+
       {/* 4. Seller Storefront & B2B Trade Editorial Split */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
@@ -1752,6 +1884,7 @@ function getTimeAgo(dateStr: string | undefined, language: LanguageCode): string
 
 function ProductCard({
   product,
+  allProducts,
   language,
   currency,
   rates,
@@ -1766,6 +1899,7 @@ function ProductCard({
   onSmartBargain,
 }: {
   product: Product;
+  allProducts: Product[];
   language: LanguageCode;
   currency: CurrencyCode;
   rates: { USD: number; EUR: number };
@@ -2112,47 +2246,31 @@ function ProductCard({
             </button>
           )}
 
-          <div className="grid grid-cols-3 gap-1.5">
-            <a
-              href="https://t.me/EthioFindItSupport"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="py-2 px-2 text-[11px] font-bold bg-[#229ED9]/12 text-[#0284C7] dark:text-[#38BDF8] border border-[#229ED9]/30 rounded-xl hover:bg-[#229ED9]/20 inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap min-h-[38px]"
-            >
-              <Send className="w-3 h-3 shrink-0" />
-              <span>Telegram</span>
-            </a>
-            {product.seller_phone ? (
-              <a
-                href={`tel:${product.seller_phone}`}
-                className="py-2 px-2 text-[11px] font-bold bg-[#0F291E]/10 dark:bg-[#C59B38]/15 text-[#0F291E] dark:text-[#E2BC5B] border border-[#0F291E]/20 dark:border-[#C59B38]/30 rounded-xl hover:bg-[#0F291E]/15 inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap min-h-[38px]"
-              >
-                <Phone className="w-3 h-3 shrink-0" />
-                <span>{isAm ? 'ደውል' : 'Call'}</span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={onSelect}
-                className="py-2 px-2 text-[11px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-300/60 dark:border-amber-700/50 rounded-xl hover:brightness-95 inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap min-h-[38px]"
-              >
-                <Phone className="w-3 h-3 shrink-0" />
-                <span>{isAm ? 'ጥያቄ' : 'Inquire'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                exportMeta.isLuxuryExport
-                  ? onInspectPassport(exportMeta.passportLotId)
-                  : onSelect()
-              }
-              className="py-2 px-2 text-[11px] font-medium bg-[#FAF8F3] dark:bg-[#19231E] text-[#4D5550] dark:text-[#C7D2CC] border border-[#E3DDD0] dark:border-[#24342C] rounded-xl hover:text-[#0F291E] dark:hover:text-[#E2BC5B] inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap min-h-[38px]"
-            >
-              <FileText className="w-3 h-3 shrink-0" />
-              <span>{isAm ? 'ዝርዝር' : 'Details'}</span>
-            </button>
+          <ListingContactActions
+            phone={product.seller_phone}
+            telegramHandle={product.attributes?.telegram_handle}
+            listingTitle={product.title}
+            priceLabel={formatPriceOrCall(product.price_etb, currency, rates, language)}
+            language={language}
+            compact
+            stopPropagation
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <FairDealPriceRadar product={product} allProducts={allProducts} language={language} />
+            <LiveProofOfLifeBadge stampedAt={product.attributes?.live_proof_stamped_at} />
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              exportMeta.isLuxuryExport
+                ? onInspectPassport(exportMeta.passportLotId)
+                : onSelect()
+            }
+            className="w-full py-1.5 px-2 text-[11px] font-medium bg-[#FAF8F3] dark:bg-[#19231E] text-[#4D5550] dark:text-[#C7D2CC] border border-[#E3DDD0] dark:border-[#24342C] rounded-lg hover:text-[#0F291E] dark:hover:text-[#E2BC5B] inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+          >
+            <FileText className="w-3 h-3 shrink-0" />
+            <span>{isAm ? 'ዝርዝር ይመልከቱ' : 'View Full Details'}</span>
+          </button>
         </div>
       </div>
     </article>
@@ -2267,6 +2385,8 @@ export function CategoriesDirectoryView({
   onOpenInventoryManager,
   onOpenMotorExchange,
   onOpenArbaMinchParts,
+  onOpenMoneyEngine,
+  onOpenPaidTasks,
 }: {
   categories: Category[];
   language: LanguageCode;
@@ -2275,6 +2395,8 @@ export function CategoriesDirectoryView({
   onOpenInventoryManager?: () => void;
   onOpenMotorExchange?: () => void;
   onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
+  onOpenMoneyEngine?: (initialTab?: 'mission' | 'revenue') => void;
+  onOpenPaidTasks?: (initialTab?: 'platforms' | 'tasks' | 'upload' | 'admin') => void;
 }) {
   const groups = useMemo(() => {
     const map = new Map<string, Category[]>();
@@ -2310,6 +2432,21 @@ export function CategoriesDirectoryView({
         <ArbaMinchPartsPromoCard
           language={language}
           onOpenPortal={onOpenArbaMinchParts}
+        />
+      )}
+
+      {onOpenMoneyEngine && (
+        <MoneyEngine2070PromoCard
+          language={language}
+          onOpenPortal={onOpenMoneyEngine}
+        />
+      )}
+
+      {onOpenPaidTasks && (
+        <PaidTasksPromoCard
+          compact
+          onOpenHub={() => onOpenPaidTasks('platforms')}
+          onOpenUpload={() => onOpenPaidTasks('upload')}
         />
       )}
 

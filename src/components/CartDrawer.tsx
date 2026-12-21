@@ -2,6 +2,8 @@ import { CheckCircle2, Copy, Download, Minus, Plus, ShoppingBag, Trash2, X } fro
 import { useEffect, useMemo, useState } from 'react';
 import { getAnalyticsSessionId, trackFirstPartyAndGa4Event } from '../lib/analytics';
 import { ADMIN_PHONE_LOCAL, formatMoney, openDirectChat, TELEBIRR_PAYMENT_PHONE } from '../lib/i18n';
+import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabase';
+import { createSupabaseOrder } from '../services/supabaseMarketplace';
 import type { CartItem, CurrencyCode, GatewayStatus, MarketplaceUser, Order } from '../types/marketplace';
 import type { PolicyTab } from './PolicyModal';
 
@@ -185,62 +187,43 @@ export function CartDrawer({
     }
     setSubmitting(true);
     try {
-      let referralCode = '';
-      try {
-        referralCode = localStorage.getItem('findit_ref_code') || '';
-      } catch {
-        referralCode = '';
-      }
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({
-          buyerName: buyerName || user?.name || '',
-          buyerPhone: buyerPhone || user?.phone || '',
-          buyerEmail: buyerEmail || user?.email || '',
-          deliveryCity,
-          deliveryCountry,
-          deliveryAddress,
-          shippingMethod,
-          currency,
-          paymentMethod,
-          paymentReference,
-          paymentEvidence,
-          referralCode,
-          promoCode: appliedPromo?.code || '',
-          idempotencyKey,
-          items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Checkout failed.');
+      if (!isSupabaseConfigured) {
+        onNotify(getSupabaseConfigError());
         return;
       }
+
+      const createdOrder = await createSupabaseOrder({
+        buyerName: buyerName || user?.name || 'Guest Buyer',
+        buyerPhone: buyerPhone || user?.phone || '',
+        buyerEmail: buyerEmail || user?.email || '',
+        deliveryCity,
+        deliveryCountry,
+        deliveryAddress,
+        shippingMethod,
+        currency,
+        subtotalEtb,
+        shippingFeeEtb,
+        totalEtb,
+        paymentMethod,
+        paymentReference,
+        items: items.map((i) => ({
+          listing_id: i.product.attributes?.supabase_id || undefined,
+          product_id: i.product.id,
+          title: i.product.title,
+          quantity: i.quantity,
+          unit_price_etb: i.product.price_etb,
+        })),
+      });
+
       trackFirstPartyAndGa4Event({
         sessionId: getAnalyticsSessionId(),
         authToken,
         eventType: 'purchase',
-        orderNumber: data.order?.order_number,
+        orderNumber: createdOrder.order_number,
         city: deliveryCity,
         country: deliveryCountry,
-        priceEtb: Number(data.order?.total_etb || totalEtb),
+        priceEtb: Number(createdOrder.total_etb || totalEtb),
       });
-      if (data.stripeCheckoutUrl) {
-        onOrderCreated(data.order);
-        onClearCart();
-        window.location.href = data.stripeCheckoutUrl;
-        return;
-      }
-      if (data.chapaCheckoutUrl) {
-        onOrderCreated(data.order);
-        onClearCart();
-        window.location.href = data.chapaCheckoutUrl;
-        return;
-      }
       try {
         localStorage.removeItem('findit_ref_code');
       } catch {
@@ -248,11 +231,13 @@ export function CartDrawer({
       }
       setPaymentReference('');
       setPaymentEvidence('');
-      setConfirmedOrder(data.order);
+      setConfirmedOrder(createdOrder);
       setIdempotencyKey(makeIdemKey());
-      onOrderCreated(data.order);
+      onOrderCreated(createdOrder);
       onClearCart();
-      onNotify(`Order ${data.order.order_number} confirmed.`);
+      onNotify(`Order ${createdOrder.order_number} saved! Use Track Guest Order anytime.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Checkout failed. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -487,6 +472,31 @@ export function CartDrawer({
                   Save Cart
                 </button>
               </div>
+
+              {/* Additive AOV Enhancers: Free Delivery Threshold & Optional Add-ons */}
+              {(() => {
+                const freeDeliveryTarget = 10000;
+                const remaining = Math.max(0, freeDeliveryTarget - subtotalEtb);
+                const pct = Math.min(100, Math.round((subtotalEtb / freeDeliveryTarget) * 100));
+                return (
+                  <div className="p-3 rounded-xl bg-[#FAF6EA] dark:bg-[#19231B] border border-[#C59B38]/40 space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 font-semibold text-[#0F291E] dark:text-[#E2BC5B]">
+                      <span>
+                        {remaining === 0
+                          ? 'Free Addis Delivery Threshold Unlocked!'
+                          : `Add ${remaining.toLocaleString()} ETB more for Free Delivery`}
+                      </span>
+                      <span className="font-mono">{pct}%</span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-[#E5DDC8] dark:bg-[#24342C] overflow-hidden">
+                      <div className="h-full bg-emerald-600 transition-all" style={{ width: `${pct}%` }} />
+                    </div>
+                    <p className="text-[#525D55] dark:text-[#A9B4AD]">
+                      Optional Buyer Protection &amp; Gift Wrap / Special Delivery Note can be requested in the address notes below.
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* Checkout Form */}
               <form onSubmit={handleCheckout} className="space-y-3 border-t border-[#E4E6DF] dark:border-[#24322A] pt-4">

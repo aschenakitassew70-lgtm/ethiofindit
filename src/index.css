@@ -5,32 +5,75 @@
   --font-display: "Fraunces", ui-serif, Georgia, serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Signature Luxury Palette — FINDIT ETHIO */
+  --color-obsidian: #0B100D;
+  --color-obsidian-surface: #121915;
+  --color-emerald-brand: #0F291E;
+  --color-emerald-deep: #0A1D15;
+  --color-ivory: #F7F4EE;
+  --color-ivory-surface: #FFFFFF;
+  --color-champagne: #C5A059;
+  --color-champagne-soft: #DFC48C;
+  --color-turquoise: #5FA89F;
+  --color-silver-muted: #8C948E;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #FAF8F3;
-    color: #161A18;
-    transition: background-color 180ms ease, color 180ms ease;
+    background-color: #F7F4EE;
+    color: #141916;
+    transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 200ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .dark body {
-    background-color: #0B110E;
-    color: #F4EFE6;
+    background-color: #0B100D;
+    color: #F2EEE6;
   }
 
   h1, h2, .font-display {
     font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 1.5px solid #C5A059;
+    outline-offset: 2px;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Refined hidden scrollbar for mobile architectural feature ribbon */
+.luxury-ribbon-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.luxury-ribbon-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle jewelry hairline dividers */
+.hairline-b {
+  border-bottom: 1px solid rgba(20, 25, 22, 0.08);
+}
+
+.dark .hairline-b {
+  border-bottom: 1px solid rgba(242, 238, 230, 0.08);
 }
 
 @media (prefers-reduced-motion: reduce) {

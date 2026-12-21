@@ -1,9 +1,9 @@
 import { ArrowRight, Cog, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useState } from 'react';
-import emblemImg from '../assets/images/arba_minch_parts_emblem_1797759615239.jpg';
-import hubImg from '../assets/images/arba_minch_wholesale_hub_1797759614788.jpg';
-import electricalImg from '../assets/images/moto_electrical_helmets_1797759614615.jpg';
-import powertrainImg from '../assets/images/moto_powertrain_spares_1797759613743.jpg';
+import emblemImg from '../assets/images/arba_minch_parts_emblem_1797778172758.jpg';
+import hubImg from '../assets/images/arba_minch_wholesale_hub_1797778173176.jpg';
+import electricalImg from '../assets/images/moto_electrical_helmets_1797778173259.jpg';
+import powertrainImg from '../assets/images/moto_powertrain_spares_1797778172567.jpg';
 import type { LanguageCode } from '../types/marketplace';
 
 export const ARBA_MINCH_PARTS_IMAGES = {

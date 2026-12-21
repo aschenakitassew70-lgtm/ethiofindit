@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { ADMIN_PHONE_LOCAL, SUPPORT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
+import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabase';
+import { signInWithSupabase, signUpWithSupabase } from '../services/supabaseMarketplace';
 import type { MarketplaceUser } from '../types/marketplace';
 
 export type FastRegisterRole = 'seller' | 'exporter' | 'promoter';
@@ -96,17 +98,26 @@ export function FastRegisterModal({
       return;
     }
 
+    if (!isSupabaseConfigured) {
+      setError(getSupabaseConfigError());
+      return;
+    }
+
     setLoading(true);
     try {
-      // Deterministic synthetic email to make registration ultra fast without asking for email
       const cleanPhoneDigits = cleanPhone.replace(/\D/g, '');
-      const syntheticEmail = `${role}_${cleanPhoneDigits}@findit-ethio.et`;
+      const syntheticEmail = `${role}_${cleanPhoneDigits}@ethiofindit.com`;
+      const effectivePassword = password || 'findit2026';
 
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: fullName.trim(),
+      let authRes: { token: string; user: MarketplaceUser };
+      try {
+        const up = await signUpWithSupabase({
+          email: syntheticEmail,
+          password: effectivePassword,
+          fullName: fullName.trim(),
+          phone: cleanPhone,
+          operatingCity: city || 'Addis Ababa',
+          accountType: role === 'promoter' ? 'buyer' : 'seller',
           businessName: businessName.trim() || fullName.trim(),
           businessCategory:
             role === 'exporter'
@@ -114,62 +125,37 @@ export function FastRegisterModal({
               : role === 'promoter'
                 ? 'Affiliate & Promotion'
                 : 'Retail & Vehicles',
-          email: syntheticEmail,
-          password: password || 'findit2026',
-          phone: cleanPhone,
-          city: city || 'Addis Ababa',
-          country: 'Ethiopia',
-          role: role === 'promoter' ? 'buyer' : 'seller', // Store as registered partner
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        // If account exists with this phone/email, try quick login or show error
-        if (data.error && data.error.includes('already exists')) {
-          const loginRes = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: syntheticEmail, password: password || 'findit2026' }),
-          });
-          const loginData = await loginRes.json();
-          if (loginRes.ok) {
-            const randSuffix = Math.floor(1000 + Math.random() * 9000);
-            const generatedId = `FE-PRO-2026-${randSuffix}`;
-            const origin = CANONICAL_SITE_URL;
-            const promoLink = `${origin}/?ref=${generatedId}`;
-            setActivatedProfile({
-              user: loginData.user,
-              token: loginData.token,
-              generatedId,
-              promoLink,
-            });
-            onSuccess(loginData.token, loginData.user);
-            setStep(3);
-            return;
-          }
+        });
+        if (up.needsEmailConfirmation) {
+          setError('Account registered! Verify the email link sent to your inbox or disable Confirm Email in Supabase Auth settings for instant onboarding.');
+          return;
         }
-        setError(data.error || 'Failed to activate account. Please check inputs.');
-        return;
+        authRes = { token: up.token, user: up.user };
+      } catch (signUpErr) {
+        const msg = signUpErr instanceof Error ? signUpErr.message : '';
+        if (msg.toLowerCase().includes('already exists')) {
+          authRes = await signInWithSupabase(syntheticEmail, effectivePassword);
+        } else {
+          throw signUpErr;
+        }
       }
 
       const randSuffix = Math.floor(1000 + Math.random() * 9000);
       const generatedId = role === 'promoter' ? `FE-PRO-2026-${randSuffix}` : `FE-SLR-2026-${randSuffix}`;
-      const origin = CANONICAL_SITE_URL;
-      const promoLink = `${origin}/?ref=${generatedId}`;
+      const promoLink = `${CANONICAL_SITE_URL}/?ref=${generatedId}`;
 
       setActivatedProfile({
-        user: data.user,
-        token: data.token,
+        user: authRes.user,
+        token: authRes.token,
         generatedId,
         promoLink,
       });
 
-      onSuccess(data.token, data.user);
-      onNotify?.(`Welcome to FINDIT ETHIO, ${data.user.name}! Account activated.`);
+      onSuccess(authRes.token, authRes.user);
+      onNotify?.(`Welcome to FINDIT ETHIO, ${authRes.user.name}! Account activated.`);
       setStep(3);
-    } catch {
-      setError('Network error connecting to activation server.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to activate account. Please check your details.');
     } finally {
       setLoading(false);
     }

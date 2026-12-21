@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import { motorExchangeDb } from './motorExchangeEngine.ts';
 import { getAiControlStatus, runOrchestratedAi } from './aiEngine.ts';
 
-export const IMG_AMP_EMBLEM = '/src/assets/images/arba_minch_parts_emblem_1797759615239.jpg';
-export const IMG_AMP_HUB = '/src/assets/images/arba_minch_wholesale_hub_1797759614788.jpg';
-export const IMG_AMP_POWERTRAIN = '/src/assets/images/moto_powertrain_spares_1797759613743.jpg';
-export const IMG_AMP_ELECTRICAL = '/src/assets/images/moto_electrical_helmets_1797759614615.jpg';
+export const IMG_AMP_EMBLEM = '/src/assets/images/arba_minch_parts_emblem_1797778172758.jpg';
+export const IMG_AMP_HUB = '/src/assets/images/arba_minch_wholesale_hub_1797778173176.jpg';
+export const IMG_AMP_POWERTRAIN = '/src/assets/images/moto_powertrain_spares_1797778172567.jpg';
+export const IMG_AMP_ELECTRICAL = '/src/assets/images/moto_electrical_helmets_1797778173259.jpg';
 
 export interface AmpCategorySeed {
   slug: string;
