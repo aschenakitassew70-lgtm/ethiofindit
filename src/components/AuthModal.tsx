@@ -270,21 +270,58 @@ export function AuthModal({
       try {
         const cred = await signInWithEmailAndPassword(auth, cleanEmail, loginPassword);
         const idToken = await cred.user.getIdToken();
+        const pendingKey = `ethiofindit_fb_pending_profile_${cred.user.uid}`;
+        let pending: {
+          name?: string;
+          phone?: string;
+          city?: string;
+          role?: 'buyer' | 'seller';
+          businessName?: string;
+          businessCategory?: string;
+        } | null = null;
+        try {
+          const rawPending = localStorage.getItem(pendingKey);
+          if (rawPending) pending = JSON.parse(rawPending);
+        } catch {
+          // ignore
+        }
         await saveCloudUser({
-          name: cred.user.displayName || cleanEmail.split('@')[0],
+          name: pending?.name || cred.user.displayName || cleanEmail.split('@')[0],
           email: cleanEmail,
+          phone: pending?.phone || cred.user.phoneNumber || '',
+          city: pending?.city || 'Addis Ababa',
         }).catch(() => {});
+        if (cred.user.emailVerified && pending?.role === 'seller') {
+          await saveCloudSellerApplication({
+            userId: cred.user.uid,
+            fullName: pending.name || cred.user.displayName || cleanEmail.split('@')[0],
+            businessName: pending.businessName || pending.name || cleanEmail.split('@')[0],
+            phone: pending.phone || '',
+            email: cleanEmail,
+            city: pending.city || 'Addis Ababa',
+            address: pending.city || 'Addis Ababa',
+            businessCategory: pending.businessCategory || 'Electronics & Gadgets',
+            sellerDescription: 'Registered merchant storefront.',
+          }).catch(() => {});
+        }
+        if (cred.user.emailVerified && pending) {
+          try {
+            localStorage.removeItem(pendingKey);
+          } catch {
+            // ignore
+          }
+        }
         const mappedUser: MarketplaceUser = (await getCloudUserAndSellerProfile(cred.user.uid).catch(() => null)) || {
           id: Date.now(),
-          name: cred.user.displayName || cleanEmail.split('@')[0],
+          name: pending?.name || cred.user.displayName || cleanEmail.split('@')[0],
           email: cleanEmail,
-          role: cleanEmail === SUPPORT_EMAIL.toLowerCase() ? 'admin' : 'buyer',
-          phone: cred.user.phoneNumber || '',
-          city: 'Addis Ababa',
+          role: cleanEmail === SUPPORT_EMAIL.toLowerCase() ? 'admin' : pending?.role || 'buyer',
+          phone: pending?.phone || cred.user.phoneNumber || '',
+          city: pending?.city || 'Addis Ababa',
           country: 'Ethiopia',
           subscription_tier: 'free',
           seller_verified: cleanEmail === SUPPORT_EMAIL.toLowerCase(),
-          verification_status: cleanEmail === SUPPORT_EMAIL.toLowerCase() ? 'verified' : 'none',
+          verification_status: cleanEmail === SUPPORT_EMAIL.toLowerCase() ? 'verified' : pending?.role === 'seller' ? 'pending' : 'none',
           suspended: false,
           referral_code: '',
           created_at: new Date().toISOString(),
@@ -706,6 +743,43 @@ export function AuthModal({
         await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {});
         await sendEmailVerification(cred.user).catch(() => {});
         const idToken = await cred.user.getIdToken();
+        try {
+          localStorage.setItem(
+            `ethiofindit_fb_pending_profile_${cred.user.uid}`,
+            JSON.stringify({
+              name: name.trim(),
+              phone: cleanPhone,
+              city: cleanCity,
+              role,
+              businessName: role === 'seller' ? (businessName.trim() || name.trim()) : '',
+              businessCategory: role === 'seller' ? businessCategory : '',
+            })
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+        if (cred.user.emailVerified) {
+          await saveCloudUser({
+            name: name.trim(),
+            email: cleanEmail,
+            phone: cleanPhone,
+            city: cleanCity,
+            country: 'Ethiopia',
+          }).catch(() => {});
+          if (role === 'seller') {
+            await saveCloudSellerApplication({
+              userId: cred.user.uid,
+              fullName: name.trim(),
+              businessName: businessName.trim() || name.trim(),
+              phone: cleanPhone,
+              email: cleanEmail,
+              city: cleanCity,
+              address: cleanCity,
+              businessCategory,
+              sellerDescription: 'Registered merchant storefront.',
+            }).catch(() => {});
+          }
+        }
         const fbUser: MarketplaceUser = {
           id: Math.floor(Date.now() / 1000),
           name: name.trim(),
