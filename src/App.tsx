@@ -63,6 +63,8 @@ import { MotorcyclesSupermarketPortal } from './components/MotorcyclesSupermarke
 import { ArbaMinchPartsPortal, type ArbaMinchTab } from './components/ArbaMinchPartsPortal';
 import { JijiMotorcycleScoutPortal } from './components/JijiMotorcycleScoutPortal';
 import { MotorPartsUniversePortal } from './components/MotorPartsUniversePortal';
+import { Findit2070AutonomousPortal } from './components/Findit2070AutonomousPortal';
+import { FinditCashflowFirstPortal } from './components/FinditCashflowFirstPortal';
 import { MoneyEngine2070Portal, type MoneyEngineTab } from './components/MoneyEngine2070Portal';
 import { PaidTasksPortal, type PaidTasksTab } from './components/PaidTasksPortal';
 import { CarsPortal } from './components/CarsPortal';
@@ -143,6 +145,8 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'arba-minch-parts',
   'motor-parts-universe',
   'jiji-scout',
+  'findit-2070-engine',
+  'cashflow-first',
   'motorcycles-spare-parts',
   'inventory-manager',
   'money-engine',
@@ -209,6 +213,16 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: 'FINDIT Live Motorcycle Scout · Rolling 30-Day Discovery | Ethio Find It',
     description:
       'Compliant rolling 30-day motorcycle and scooter discovery, attribution, opportunities, and authorized seller intake across Ethiopia.',
+  },
+  'findit-2070-engine': {
+    title: 'FINDIT 2070 · Autonomous Global Opportunity & Revenue Engine',
+    description:
+      'Ten controlled-autonomy intelligence agents discovering real demand, verified suppliers, consented leads, and verified Ethiopian & global revenue.',
+  },
+  'cashflow-first': {
+    title: 'FINDIT Cashflow First · Personal Wealth Accelerator',
+    description:
+      'Shortest realistic paths from existing skills, no-inventory supplier connections, and pre-validated demand to actual collected revenue.',
   },
   'money-engine': {
     title: 'FINDIT MONEY ENGINE 2070 · Discover Opportunities, Connect People & Generate Revenue',
@@ -359,6 +373,8 @@ function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   if (cleanSlug === 'motor-exchange/parts' || cleanSlug.startsWith('motor-exchange/parts/')) return 'arba-minch-parts';
   if (cleanSlug === 'motor-parts-universe' || cleanSlug.startsWith('motor-parts-universe/')) return 'motor-parts-universe';
   if (cleanSlug === 'motorcycles-scout' || cleanSlug === 'jiji-scout' || cleanSlug.startsWith('motorcycles-scout/')) return 'jiji-scout';
+  if (cleanSlug === 'findit-2070-engine' || cleanSlug.startsWith('findit-2070-engine/')) return 'findit-2070-engine';
+  if (cleanSlug === 'cashflow-first' || cleanSlug.startsWith('cashflow-first/')) return 'cashflow-first';
   if (cleanSlug === 'motor' || cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
   if (cleanSlug === 'motorcycles-spare-parts' || cleanSlug.startsWith('motorcycles-spare-parts/')) return 'motorcycles-spare-parts';
   if (cleanSlug === 'inventory-manager') return 'inventory-manager';
@@ -1335,6 +1351,10 @@ export default function App() {
                 ? '/motor-parts-universe'
               : nextTab === 'jiji-scout'
                 ? '/motorcycles-scout'
+              : nextTab === 'findit-2070-engine'
+                ? '/findit-2070-engine'
+              : nextTab === 'cashflow-first'
+                ? '/cashflow-first'
               : nextTab === 'motorcycles-spare-parts'
                 ? '/motorcycles-spare-parts'
               : nextTab === 'inventory-manager'
@@ -1797,6 +1817,29 @@ export default function App() {
             onBack={() => handleTabNavigate('marketplace')}
             onOpenPartsHub={() => handleTabNavigate('motor-parts-universe')}
             onOpenMotorExchange={() => handleTabNavigate('motor-exchange')}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'findit-2070-engine' && (
+          <Findit2070AutonomousPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBack={() => handleTabNavigate('marketplace')}
+            onOpenPartsUniverse={() => handleTabNavigate('motor-parts-universe')}
+            onOpenMotorExchange={() => handleTabNavigate('motor-exchange')}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'cashflow-first' && (
+          <FinditCashflowFirstPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBack={() => handleTabNavigate('marketplace')}
+            onOpenFindit2070={() => handleTabNavigate('findit-2070-engine')}
             onNotify={notify}
           />
         )}
@@ -2756,6 +2799,12 @@ export default function App() {
               <div className="flex flex-col gap-1">
                 <a href="/motorcycles-spare-parts" onClick={(e) => { e.preventDefault(); handleTabNavigate('motorcycles-spare-parts'); }} className="hover:text-[#52A4FF] font-semibold text-[#7DD3FC]">
                   MOTORCYCLES &amp; SPARE PARTS (30 Aisles)
+                </a>
+                <a href="/findit-2070-engine" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-2070-engine'); }} className="hover:text-[#DFC48C] font-semibold text-[#C5A059]">
+                  FINDIT 2070 Opportunity &amp; Revenue Engine
+                </a>
+                <a href="/cashflow-first" onClick={(e) => { e.preventDefault(); handleTabNavigate('cashflow-first'); }} className="hover:text-[#6FB5AC] font-semibold text-[#A9D6D0]">
+                  FINDIT Cashflow First (Personal Wealth Accelerator)
                 </a>
                 <a href="/motor-parts-universe" onClick={(e) => { e.preventDefault(); handleTabNavigate('motor-parts-universe'); }} className="hover:text-[#DFC48C] font-semibold text-[#C5A059]">
                   FINDIT Motor Parts Universe (12 Departments)

@@ -167,6 +167,11 @@ import {
   startMotorPartsUniverseScheduler,
 } from './src/server/motorPartsUniverseEngine.ts';
 import {
+  registerFindit2070AutonomousRoutes,
+  startFindit2070AutonomousScheduler,
+} from './src/server/findit2070AutonomousEngine.ts';
+import { registerFinditCashflowFirstRoutes } from './src/server/finditCashflowFirstEngine.ts';
+import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
   runCatalogSyncJob,
@@ -11276,6 +11281,18 @@ registerMotorPartsUniverseRoutes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// FINDIT 2070 AUTONOMOUS GLOBAL OPPORTUNITY & REVENUE ENGINE (/findit-2070-engine)
+registerFindit2070AutonomousRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT CASHFLOW FIRST — PERSONAL WEALTH ACCELERATOR (/cashflow-first)
+registerFinditCashflowFirstRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // FINDIT PAID TASKS & JOBS HUB (/paid-tasks)
 registerPaidTasksRoutes(app, {
   attachUser: attachUser as express.RequestHandler,
@@ -12772,6 +12789,7 @@ async function startServer() {
   startArbaMinchPartsScheduler();
   startMoneyEngine2070Scheduler();
   startMotorPartsUniverseScheduler();
+  startFindit2070AutonomousScheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

@@ -31,6 +31,7 @@ import { useState } from 'react';
 import { COPY } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { MoneyRadarNavButton } from './MoneyRadarIcon';
+import { Findit2070Icon } from './Findit2070Icon';
 import { DataSaverToggle } from './NextGenMarketplaceFeatures';
 
 export type ActiveTab =
@@ -40,6 +41,8 @@ export type ActiveTab =
   | 'arba-minch-parts'
   | 'motor-parts-universe'
   | 'jiji-scout'
+  | 'findit-2070-engine'
+  | 'cashflow-first'
   | 'motorcycles-spare-parts'
   | 'inventory-manager'
   | 'money-engine'
@@ -263,6 +266,24 @@ export function TopBar({
           },
         ]
       : []),
+    {
+      id: 'findit-2070-engine',
+      label: isAm ? '2070 ገቢ ሞተር' : 'FINDIT 2070',
+      icon: TrendingUp,
+      accent: 'champagne',
+      active: activeTab === 'findit-2070-engine',
+      onClick: () => onTabChange('findit-2070-engine'),
+      title: 'FINDIT 2070 Autonomous Global Opportunity & Revenue Engine',
+    },
+    {
+      id: 'cashflow-first',
+      label: isAm ? 'ፈጣን ገቢ' : 'Cashflow First',
+      icon: Wallet,
+      accent: 'turquoise',
+      active: activeTab === 'cashflow-first',
+      onClick: () => onTabChange('cashflow-first'),
+      title: 'FINDIT Cashflow First — Personal Wealth Accelerator',
+    },
     {
       id: 'money-engine',
       label: isAm ? 'ገቢ 2070' : 'Money Engine',
@@ -569,6 +590,21 @@ export function TopBar({
 
           {/* Refined Utility & Action Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onTabChange('findit-2070-engine')}
+              title="FINDIT 2070 — Autonomous Global Opportunity & Revenue Engine"
+              aria-label="Open FINDIT 2070 Revenue Engine"
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'findit-2070-engine'
+                  ? 'bg-[#18251E] text-[#DFC48C] border-[#C5A059]'
+                  : 'text-[#0F291E] dark:text-[#DFC48C] border-[#C5A059]/45 hover:bg-[#C5A059]/10'
+              }`}
+            >
+              <Findit2070Icon className="w-5 h-5 shrink-0" />
+              <span className="hidden lg:inline">2070</span>
+            </button>
+
             <button
               type="button"
               onClick={() => onTabChange('earn-with-findit')}
