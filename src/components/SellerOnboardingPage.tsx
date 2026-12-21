@@ -12,9 +12,23 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  sendEmailVerification,
+  signInWithPopup,
+  updateProfile,
+} from 'firebase/auth';
 import { useState } from 'react';
+import { auth } from '../lib/firebase';
 import { ADMIN_PHONE_LOCAL, openDirectChat } from '../lib/i18n';
-import { saveCloudSellerApplication } from '../services/firestoreMarketplace';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  getCloudUserAndSellerProfile,
+  saveCloudSellerApplication,
+  saveCloudUser,
+} from '../services/firestoreMarketplace';
+import { signUpWithSupabase } from '../services/supabaseMarketplace';
 import type { Category, MarketplaceUser } from '../types/marketplace';
 import type { PolicyTab } from './PolicyModal';
 
@@ -54,6 +68,8 @@ export function SellerOnboardingPage({
   const [verificationDocsText, setVerificationDocsText] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [confirmationNotice, setConfirmationNotice] = useState('');
 
   // Quick WhatsApp/Telegram fallback desk submission
   const [quickName, setQuickName] = useState('');
@@ -80,7 +96,10 @@ export function SellerOnboardingPage({
 
   async function handleRegisterSeller(e: React.FormEvent) {
     e.preventDefault();
+    setSubmitError('');
+    setConfirmationNotice('');
     if (!acceptedTerms) {
+      setSubmitError('Please accept the Marketplace Terms of Service to register.');
       onNotify('Please accept the Marketplace Terms of Service to register.');
       return;
     }
@@ -99,7 +118,10 @@ export function SellerOnboardingPage({
     if (!address.trim()) errors.address = 'Shop or subcity address is required.';
 
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0) {
+      setSubmitError('Please fix the highlighted fields before submitting.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -107,6 +129,50 @@ export function SellerOnboardingPage({
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean);
+
+      if (isSupabaseConfigured) {
+        const result = await signUpWithSupabase({
+          email: email.trim().toLowerCase(),
+          password,
+          fullName: fullName.trim(),
+          phone: cleanPhone,
+          operatingCity: city.trim() || 'Addis Ababa',
+          subCity: address.trim(),
+          accountType: 'seller',
+          businessName: businessName.trim(),
+          businessCategory,
+        });
+
+        try {
+          await saveCloudSellerApplication({
+            userId: String(result.user.id || Date.now()),
+            fullName,
+            businessName,
+            phone: cleanPhone,
+            email: email.trim().toLowerCase(),
+            city,
+            address,
+            businessCategory,
+            sellerDescription,
+            logoUrl: logoDataUrl ? '' : logoUrl,
+            verificationDocs,
+          });
+        } catch {
+          // Optional Firestore secondary sync
+        }
+
+        if (result.needsEmailConfirmation) {
+          setConfirmationNotice(
+            'Seller account created! Check your email inbox to confirm your address, then sign in to enter your Seller Center.'
+          );
+          onNotify('Confirmation email sent. Please verify your email to sign in.');
+          return;
+        }
+
+        onAuthSuccess(result.token, result.user);
+        onNotify('Seller storefront registered! You can manage listings in your Seller Center.');
+        return;
+      }
 
       const res = await fetch('/api/sellers/register', {
         method: 'POST',
@@ -126,13 +192,93 @@ export function SellerOnboardingPage({
           verificationDocs,
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        // Static deployment fallback: try Firebase Email/Password or guide to Google 1-click seller onboarding
+        try {
+          const cred = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+          await updateProfile(cred.user, { displayName: fullName.trim() }).catch(() => {});
+          await sendEmailVerification(cred.user).catch(() => {});
+          const idToken = await cred.user.getIdToken();
+          const nowIso = new Date().toISOString();
+          await saveCloudUser({
+            id: Math.floor(Date.now() / 1000),
+            name: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            phone: cleanPhone,
+            role: 'seller',
+            city: city.trim(),
+            country: 'Ethiopia',
+          }).catch(() => {});
+          await saveCloudSellerApplication({
+            userId: cred.user.uid,
+            fullName: fullName.trim(),
+            businessName: businessName.trim(),
+            phone: cleanPhone,
+            email: email.trim().toLowerCase(),
+            city: city.trim(),
+            address: address.trim(),
+            businessCategory,
+            sellerDescription: sellerDescription.trim(),
+            logoUrl: logoUrl || '',
+            verificationDocs,
+          }).catch(() => {});
+          const sellerUser: MarketplaceUser = {
+            id: Math.floor(Date.now() / 1000),
+            name: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            role: 'seller',
+            phone: cleanPhone,
+            city: city.trim(),
+            country: 'Ethiopia',
+            subscription_tier: 'free',
+            seller_verified: false,
+            verification_status: 'pending',
+            suspended: false,
+            referral_code: '',
+            created_at: nowIso,
+            seller_profile: {
+              id: 1,
+              user_id: 1,
+              business_name: businessName.trim(),
+              business_category: businessCategory,
+              seller_description: sellerDescription.trim(),
+              city: city.trim(),
+              address: address.trim(),
+              logo_url: logoUrl || '',
+              verification_docs: verificationDocs,
+              phone_verified: false,
+              application_status: 'pending',
+              admin_notes: '',
+              approved_at: null,
+              created_at: nowIso,
+            },
+          };
+          onAuthSuccess(idToken, sellerUser);
+          setConfirmationNotice('Seller account created! Please verify your email inbox link to sync your storefront.');
+          onNotify('Seller application created! Verify your email to activate cloud sync.');
+        } catch (fbErr) {
+          const fbMsg = fbErr instanceof Error ? fbErr.message : '';
+          if (fbMsg.includes('operation-not-allowed') || fbMsg.includes('admin-restricted')) {
+            const msg = 'Use "Continue with Google" below for instant 1-click seller registration on this host.';
+            setSubmitError(msg);
+            onNotify(msg);
+          } else {
+            const msg = fbMsg || 'Click "Continue with Google" below for instant seller registration.';
+            setSubmitError(msg);
+            onNotify(msg);
+          }
+        }
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
-        onNotify(data.error || 'Could not submit seller application.');
+        const errMsg = data.error || 'Could not submit seller application.';
+        setSubmitError(errMsg);
+        onNotify(errMsg);
         return;
       }
 
-      // Save application directly to Cloud Firestore
       try {
         await saveCloudSellerApplication({
           userId: String(data.user?.id || Date.now()),
@@ -153,6 +299,86 @@ export function SellerOnboardingPage({
 
       onAuthSuccess(data.token, data.user);
       onNotify('Seller application submitted! Pending Administrator approval.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Registration failed. Please try again.';
+      setSubmitError(msg);
+      onNotify(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGoogleSellerSignUp() {
+    setSubmitError('');
+    setConfirmationNotice('');
+    setSubmitting(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      const idToken = await cred.user.getIdToken();
+
+      const res = await fetch('/api/auth/firebase', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json') && res.ok) {
+        const data = await res.json();
+        onAuthSuccess(data.token, data.user);
+        onNotify(`Welcome, ${data.user.name}! Your account is ready.`);
+        return;
+      }
+
+      const cleanEmail = (cred.user.email || email).trim().toLowerCase();
+      const displayName = (fullName.trim() || cred.user.displayName || cleanEmail.split('@')[0] || 'Seller').trim();
+      await saveCloudUser({
+        name: displayName,
+        email: cleanEmail,
+        phone: phone.trim(),
+        city: city.trim() || 'Addis Ababa',
+        country: 'Ethiopia',
+      }).catch(() => {});
+
+      await saveCloudSellerApplication({
+        userId: cred.user.uid,
+        fullName: displayName,
+        businessName: businessName.trim() || displayName,
+        phone: phone.trim(),
+        email: cleanEmail,
+        city: city.trim() || 'Addis Ababa',
+        address: address.trim() || city.trim() || 'Addis Ababa',
+        businessCategory,
+        sellerDescription: sellerDescription.trim() || 'Verified FINDIT ETHIO seller storefront.',
+        logoUrl: logoDataUrl ? '' : logoUrl,
+      }).catch(() => {});
+
+      const loaded: MarketplaceUser = (await getCloudUserAndSellerProfile(cred.user.uid).catch(() => null)) || {
+        id: Math.floor(Date.now() / 1000),
+        name: displayName,
+        email: cleanEmail,
+        role: 'seller',
+        phone: phone.trim(),
+        city: city.trim() || 'Addis Ababa',
+        country: 'Ethiopia',
+        subscription_tier: 'free',
+        seller_verified: false,
+        verification_status: 'pending',
+        suspended: false,
+        referral_code: '',
+        created_at: new Date().toISOString(),
+        seller_profile: null,
+      };
+      onAuthSuccess(idToken, loaded);
+      onNotify(`Seller storefront activated for ${loaded.name}!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setSubmitError(
+        msg.includes('unauthorized-domain')
+          ? 'Google sign-in requires adding this domain to Firebase Authorized Domains.'
+          : msg || 'Google seller registration cancelled.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -283,36 +509,62 @@ export function SellerOnboardingPage({
             </p>
           </div>
 
+          {submitError && (
+            <div className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 rounded-xl text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {confirmationNotice && (
+            <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-400/50 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{confirmationNotice}</span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Owner Full Name *</label>
               <input
                 required
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: '' }));
+                }}
                 placeholder="e.g. Dawit Kebede"
-                className="w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] rounded-lg dark:text-[#F1F5F2]"
+                className={`w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border rounded-lg dark:text-[#F1F5F2] ${fieldErrors.fullName ? 'border-red-500' : 'border-[#DCE0D5] dark:border-[#2A3A31]'}`}
               />
+              {fieldErrors.fullName && <p className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.fullName}</p>}
             </div>
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Business / Store Name *</label>
               <input
                 required
                 value={businessName}
-                onChange={(e) => setBusinessName(e.target.value)}
+                onChange={(e) => {
+                  setBusinessName(e.target.value);
+                  if (fieldErrors.businessName) setFieldErrors((p) => ({ ...p, businessName: '' }));
+                }}
                 placeholder="e.g. Abyssinia Tech Hub"
-                className="w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] rounded-lg dark:text-[#F1F5F2]"
+                className={`w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border rounded-lg dark:text-[#F1F5F2] ${fieldErrors.businessName ? 'border-red-500' : 'border-[#DCE0D5] dark:border-[#2A3A31]'}`}
               />
+              {fieldErrors.businessName && <p className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.businessName}</p>}
             </div>
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Phone Number (WhatsApp/Call) *</label>
               <input
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+251 9..."
-                className="w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] rounded-lg dark:text-[#F1F5F2]"
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
+                }}
+                placeholder="0911223344 or +251 9..."
+                className={`w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border rounded-lg dark:text-[#F1F5F2] ${fieldErrors.phone ? 'border-red-500' : 'border-[#DCE0D5] dark:border-[#2A3A31]'}`}
               />
+              {fieldErrors.phone && <p className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.phone}</p>}
             </div>
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Business Email *</label>
@@ -320,22 +572,40 @@ export function SellerOnboardingPage({
                 required
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' }));
+                }}
                 placeholder="store@company.com"
-                className="w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] rounded-lg dark:text-[#F1F5F2]"
+                className={`w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border rounded-lg dark:text-[#F1F5F2] ${fieldErrors.email ? 'border-red-500' : 'border-[#DCE0D5] dark:border-[#2A3A31]'}`}
               />
+              {fieldErrors.email && <p className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.email}</p>}
             </div>
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Account Password (min 6 chars) *</label>
-              <input
-                required
-                type="password"
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Create a secure password"
-                className="w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] rounded-lg dark:text-[#F1F5F2]"
-              />
+              <div className="relative">
+                <input
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }));
+                  }}
+                  placeholder="Create a secure password"
+                  className={`w-full pl-3 pr-10 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border rounded-lg dark:text-[#F1F5F2] ${fieldErrors.password ? 'border-red-500' : 'border-[#DCE0D5] dark:border-[#2A3A31]'}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-2.5 text-[#5C665F] dark:text-[#98A69D]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {fieldErrors.password && <p className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.password}</p>}
             </div>
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Primary Business Category *</label>
@@ -366,10 +636,14 @@ export function SellerOnboardingPage({
               <input
                 required
                 value={address}
-                onChange={(e) => setAddress(e.target.value)}
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  if (fieldErrors.address) setFieldErrors((p) => ({ ...p, address: '' }));
+                }}
                 placeholder="e.g. Bole Medhanialem, Building 4B, Floor 2"
-                className="w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] rounded-lg dark:text-[#F1F5F2]"
+                className={`w-full px-3 py-2.5 bg-[#F7F7F4] dark:bg-[#19241E] border rounded-lg dark:text-[#F1F5F2] ${fieldErrors.address ? 'border-red-500' : 'border-[#DCE0D5] dark:border-[#2A3A31]'}`}
               />
+              {fieldErrors.address && <p className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.address}</p>}
             </div>
           </div>
 
@@ -458,13 +732,26 @@ export function SellerOnboardingPage({
             </span>
           </label>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full sm:w-auto px-6 py-3 text-xs font-semibold bg-[#121A15] dark:bg-[#D8FF3E] text-white dark:text-[#121A15] rounded-lg hover:bg-[#223027] dark:hover:brightness-95 disabled:opacity-50"
-          >
-            {submitting ? 'Submitting Application...' : 'Submit Seller Application'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full sm:w-auto px-6 py-3 text-xs font-semibold bg-[#121A15] dark:bg-[#D8FF3E] text-white dark:text-[#121A15] rounded-lg hover:bg-[#223027] dark:hover:brightness-95 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{submitting ? 'Submitting Application...' : 'Submit Seller Application'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleGoogleSellerSignUp()}
+              className="w-full sm:w-auto px-5 py-3 text-xs font-semibold bg-white dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] text-[#121A15] dark:text-[#F1F5F2] rounded-lg hover:bg-[#F7F7F4] dark:hover:bg-[#24322A] disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#275A39] dark:text-[#D8FF3E]" />
+              <span>Continue with Google</span>
+            </button>
+          </div>
         </form>
 
         {/* Right Side: Seller Benefits & Direct WhatsApp Desk Fallback */}

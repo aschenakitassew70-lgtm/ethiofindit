@@ -1,8 +1,10 @@
 import { CheckCircle2, Copy, Download, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getAnalyticsSessionId, trackFirstPartyAndGa4Event } from '../lib/analytics';
+import { auth } from '../lib/firebase';
 import { ADMIN_PHONE_LOCAL, formatMoney, openDirectChat, TELEBIRR_PAYMENT_PHONE } from '../lib/i18n';
-import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { saveCloudOrder } from '../services/firestoreMarketplace';
 import { createSupabaseOrder } from '../services/supabaseMarketplace';
 import type { CartItem, CurrencyCode, GatewayStatus, MarketplaceUser, Order } from '../types/marketplace';
 import type { PolicyTab } from './PolicyModal';
@@ -187,33 +189,135 @@ export function CartDrawer({
     }
     setSubmitting(true);
     try {
-      if (!isSupabaseConfigured) {
-        onNotify(getSupabaseConfigError());
-        return;
+      let createdOrder: Order;
+      let storedReferral = '';
+      try {
+        storedReferral = localStorage.getItem('findit_ref_code') || '';
+      } catch {
+        // ignore
       }
 
-      const createdOrder = await createSupabaseOrder({
-        buyerName: buyerName || user?.name || 'Guest Buyer',
-        buyerPhone: buyerPhone || user?.phone || '',
-        buyerEmail: buyerEmail || user?.email || '',
-        deliveryCity,
-        deliveryCountry,
-        deliveryAddress,
-        shippingMethod,
-        currency,
-        subtotalEtb,
-        shippingFeeEtb,
-        totalEtb,
-        paymentMethod,
-        paymentReference,
-        items: items.map((i) => ({
-          listing_id: i.product.attributes?.supabase_id || undefined,
-          product_id: i.product.id,
-          title: i.product.title,
-          quantity: i.quantity,
-          unit_price_etb: i.product.price_etb,
-        })),
-      });
+      if (isSupabaseConfigured) {
+        createdOrder = await createSupabaseOrder({
+          buyerName: buyerName || user?.name || 'Guest Buyer',
+          buyerPhone: buyerPhone || user?.phone || '',
+          buyerEmail: buyerEmail || user?.email || '',
+          deliveryCity,
+          deliveryCountry,
+          deliveryAddress,
+          shippingMethod,
+          currency,
+          subtotalEtb,
+          shippingFeeEtb,
+          totalEtb,
+          paymentMethod,
+          paymentReference,
+          items: items.map((i) => ({
+            listing_id: i.product.attributes?.supabase_id || undefined,
+            product_id: i.product.id,
+            title: i.product.title,
+            quantity: i.quantity,
+            unit_price_etb: i.product.price_etb,
+          })),
+        });
+      } else {
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            'X-Idempotency-Key': idempotencyKey,
+          },
+          body: JSON.stringify({
+            buyerName: buyerName || user?.name || 'Guest Buyer',
+            buyerPhone: buyerPhone || user?.phone || '',
+            buyerEmail: buyerEmail || user?.email || '',
+            deliveryCity,
+            deliveryCountry,
+            deliveryAddress,
+            shippingMethod,
+            currency,
+            paymentMethod,
+            paymentReference,
+            paymentEvidence,
+            promoCode: appliedPromo?.code || '',
+            referralCode: storedReferral,
+            idempotencyKey,
+            items: items.map((i) => ({
+              productId: i.product.id,
+              quantity: i.quantity,
+            })),
+          }),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Checkout failed. Please review your details.');
+          }
+          createdOrder = data.order as Order;
+        } else {
+          // Static host fallback (save to Firestore if Firebase user exists)
+          const nowIso = new Date().toISOString();
+          const randCode = Math.floor(1000 + Math.random() * 9000);
+          const orderNum = `FE-${new Date().getFullYear()}-${randCode}`;
+          const mappedItems = items.map((i, idx) => ({
+            id: idx + 1,
+            order_id: 1,
+            product_id: i.product.id,
+            product_title: i.product.title,
+            quantity: i.quantity,
+            unit_price_etb: i.product.price_etb,
+            is_digital: i.product.is_digital,
+            digital_delivery_note: i.product.digital_delivery_note,
+            seller_id: i.product.seller_id ?? null,
+          }));
+          if (auth.currentUser && auth.currentUser.emailVerified) {
+            await saveCloudOrder({
+              order_number: orderNum,
+              buyer_name: buyerName || user?.name || 'Buyer',
+              buyer_phone: buyerPhone || user?.phone || '',
+              buyer_email: buyerEmail || user?.email || '',
+              delivery_city: deliveryCity,
+              delivery_country: deliveryCountry,
+              delivery_address: deliveryAddress,
+              total_etb: totalEtb,
+              items: mappedItems.map((m) => ({
+                product_id: m.product_id,
+                product_title: m.product_title,
+                quantity: m.quantity,
+                unit_price_etb: m.unit_price_etb,
+              })),
+            });
+          }
+          createdOrder = {
+            id: Date.now(),
+            order_number: orderNum,
+            buyer_id: user?.id ?? null,
+            buyer_name: buyerName || user?.name || 'Guest Buyer',
+            buyer_phone: buyerPhone || user?.phone || '',
+            buyer_email: buyerEmail || user?.email || '',
+            delivery_city: deliveryCity,
+            delivery_country: deliveryCountry,
+            delivery_address: deliveryAddress,
+            shipping_method: shippingMethod,
+            shipping_fee_etb: shippingFeeEtb,
+            tax_etb: taxEtb,
+            discount_etb: discountEtb,
+            promo_code: appliedPromo?.code || '',
+            subtotal_etb: subtotalEtb,
+            total_etb: totalEtb,
+            currency,
+            payment_method: paymentMethod,
+            payment_reference: paymentReference,
+            payment_status: paymentMethod === 'cod' ? 'cod_pending' : 'pending_verification',
+            order_status: 'placed',
+            escrow_status: 'held',
+            created_at: nowIso,
+            items: mappedItems,
+          };
+        }
+      }
 
       trackFirstPartyAndGa4Event({
         sessionId: getAnalyticsSessionId(),

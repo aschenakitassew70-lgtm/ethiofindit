@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { isMotorCategorySlug } from '../lib/marketplaceI18n';
-import { getSupabaseConfigError, isSupabaseConfigured, type ListingConditionCode } from '../lib/supabase';
+import { isSupabaseConfigured, type ListingConditionCode } from '../lib/supabase';
 import { bulkInsertSupabaseListings, type CreateSupabaseListingInput } from '../services/supabaseMarketplace';
 import type { Category, LanguageCode, MarketplaceUser } from '../types/marketplace';
 
@@ -17,6 +17,7 @@ interface BulkImportModalProps {
   open: boolean;
   onClose: () => void;
   user: MarketplaceUser | null;
+  authToken?: string | null;
   categories: Category[];
   language: LanguageCode;
   onImported: (count: number) => void;
@@ -93,6 +94,7 @@ export function BulkImportModal({
   open,
   onClose,
   user,
+  authToken,
   categories,
   language,
   onImported,
@@ -275,22 +277,68 @@ export function BulkImportModal({
     const validPayloads = validatedRows.filter((r) => r.valid && r.payload).map((r) => r.payload!);
     if (validPayloads.length === 0) return;
 
-    if (!isSupabaseConfigured) {
-      setParseError(getSupabaseConfigError());
-      return;
-    }
-
     setCommitting(true);
     setParseError('');
     try {
-      const res = await bulkInsertSupabaseListings(validPayloads);
-      setResultSummary({ inserted: res.inserted.length, failed: res.failed });
-      if (res.inserted.length > 0) {
-        onImported(res.inserted.length);
-        onNotify(`Imported ${res.inserted.length} listings into Supabase cloud database.`);
+      if (isSupabaseConfigured) {
+        const res = await bulkInsertSupabaseListings(validPayloads);
+        setResultSummary({ inserted: res.inserted.length, failed: res.failed });
+        if (res.inserted.length > 0) {
+          onImported(res.inserted.length);
+          onNotify(`Imported ${res.inserted.length} listings into Supabase cloud database.`);
+        }
+        if (res.failed.length > 0) {
+          setParseError(`${res.failed.length} row(s) failed database insert. Review details below.`);
+        }
+        return;
       }
-      if (res.failed.length > 0) {
-        setParseError(`${res.failed.length} row(s) failed database insert. Review details below.`);
+
+      const apiRes = await fetch('/api/products/bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          rows: validPayloads.slice(0, 50).map((p) => ({
+            title: p.title,
+            category_slug: p.categorySlug,
+            price_etb: p.priceEtb,
+            stock: p.stock,
+            condition: p.condition === 'new' ? 'Brand New' : p.condition === 'locally_used' ? 'Locally Used' : 'Foreign Used',
+            city: p.city,
+            origin_type: p.originType,
+            image_url: p.images[0] || '',
+            description: p.description,
+            listing_type: p.listingType,
+          })),
+        }),
+      });
+      const ct = apiRes.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        setParseError('Bulk import endpoint requires an Express backend session or Supabase configuration.');
+        return;
+      }
+      const data = await apiRes.json();
+      if (!apiRes.ok) {
+        setParseError(data.error || 'Batch import failed.');
+        return;
+      }
+      const insertedCount = Number(data.createdCount || 0);
+      const skippedErrors: Array<{ index: number; title: string; error: string }> = Array.isArray(data.skippedErrors)
+        ? data.skippedErrors.map((errText: string, idx: number) => ({
+            index: idx + 1,
+            title: 'Row',
+            error: errText,
+          }))
+        : [];
+      setResultSummary({ inserted: insertedCount, failed: skippedErrors });
+      if (insertedCount > 0) {
+        onImported(insertedCount);
+        onNotify(`Imported ${insertedCount} listings into marketplace inventory.`);
+      }
+      if (skippedErrors.length > 0) {
+        setParseError(`${skippedErrors.length} row(s) had warnings. Review details below.`);
       }
     } catch (err) {
       setParseError(err instanceof Error ? err.message : 'Batch insert failed.');

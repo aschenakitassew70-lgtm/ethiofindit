@@ -1,9 +1,10 @@
 import { Award, CheckCircle2, ImagePlus, MapPin, Phone, Plus, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ADMIN_PHONE_LOCAL, getSafeImageUrl, TELEBIRR_PAYMENT_PHONE } from '../lib/i18n';
-import { formatFileSizeKb } from '../lib/imageCompression';
+import { compressListingImage, formatFileSizeKb } from '../lib/imageCompression';
 import { ETHIOPIAN_DISCOVERY_CITIES, isMotorCategorySlug } from '../lib/marketplaceI18n';
-import { getSupabaseConfigError, isSupabaseConfigured, type ListingConditionCode, type LibreStatusCode } from '../lib/supabase';
+import { isSupabaseConfigured, type ListingConditionCode, type LibreStatusCode } from '../lib/supabase';
+import { createCloudListing } from '../services/firestoreMarketplace';
 import { createSupabaseListing, uploadListingImageToSupabase } from '../services/supabaseMarketplace';
 import type { Category, CurrencyCode, MarketplaceUser } from '../types/marketplace';
 import { generateSnapToSellDraft } from './NextGenMarketplaceFeatures';
@@ -92,21 +93,49 @@ export function PostListingModal({
   async function handleUploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    if (!isSupabaseConfigured) {
-      onNotify(getSupabaseConfigError());
-      e.target.value = '';
-      return;
-    }
     setUploading(true);
     setUploadStatusNote('Compressing photos for fast 3G/4G upload...');
     try {
       let lastNote = '';
       for (const file of files.slice(0, 6)) {
         try {
-          const uploaded = await uploadListingImageToSupabase(file);
-          setImageUrls((prev) => [...prev, uploaded.publicUrl]);
-          lastNote = `${uploaded.file.name}: ${formatFileSizeKb(uploaded.originalBytes)} → ${formatFileSizeKb(uploaded.compressedBytes)} (-${uploaded.savedPct}%)`;
-          setUploadStatusNote(lastNote);
+          if (isSupabaseConfigured) {
+            const uploaded = await uploadListingImageToSupabase(file);
+            setImageUrls((prev) => [...prev, uploaded.publicUrl]);
+            lastNote = `${uploaded.file.name}: ${formatFileSizeKb(uploaded.originalBytes)} → ${formatFileSizeKb(uploaded.compressedBytes)} (-${uploaded.savedPct}%)`;
+            setUploadStatusNote(lastNote);
+            continue;
+          }
+
+          const compressed = await compressListingImage(file);
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => (typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Read failed')));
+            reader.onerror = () => reject(new Error('Read failed'));
+            reader.readAsDataURL(compressed.file);
+          });
+
+          const res = await fetch('/api/uploads/image', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            },
+            body: JSON.stringify({ dataUrl, filename: compressed.file.name }),
+          });
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const d = await res.json();
+            if (!res.ok) {
+              throw new Error(d.error || `Failed uploading ${file.name}`);
+            }
+            setImageUrls((prev) => [...prev, d.url]);
+            lastNote = `${compressed.file.name}: ${formatFileSizeKb(compressed.originalBytes)} → ${formatFileSizeKb(compressed.compressedBytes)} (-${compressed.savedPct}%)`;
+            setUploadStatusNote(lastNote);
+          } else {
+            onNotify('Photo upload needs cloud storage or an Express session — paste an HTTPS image URL below.');
+            break;
+          }
         } catch (err) {
           onNotify(err instanceof Error ? err.message : `Failed uploading ${file.name}`);
         }
@@ -166,57 +195,108 @@ export function PostListingModal({
       onNotify('Enter an upfront price greater than 0.');
       return;
     }
-    if (!isSupabaseConfigured) {
-      onNotify(getSupabaseConfigError());
-      return;
-    }
     const isMotor = isMotorCategorySlug(categorySlug);
     const priceEtb = priceCurrency === 'USD' ? Math.round(numericPrice * 125) : numericPrice;
+    const builtAttributes = {
+      ...(isMotor
+        ? {
+            make: motorMake,
+            model: motorModel,
+            year: motorYear ? Number(motorYear) : '',
+            mileage_km: mileageKm ? Number(mileageKm) : '',
+            transmission,
+            fuel_type: fuelType,
+            plate_code: plateCode,
+            libre_status: libreStatus,
+          }
+        : {
+            warranty_status: warrantyStatus,
+          }),
+      ...(liveProofStampedAt ? { live_proof_stamped_at: liveProofStampedAt } : {}),
+      ...(minOfferEtb ? { min_offer_etb: Number(minOfferEtb) } : {}),
+      ...(groupDealDiscountPct
+        ? {
+            group_deal_target: Math.max(2, Number(groupDealTarget) || 3),
+            group_deal_discount_pct: Number(groupDealDiscountPct),
+          }
+        : {}),
+      ...(voiceNoteUrl ? { voice_note_attached: 'yes' } : {}),
+    };
 
     setSubmitting(true);
     try {
-      await createSupabaseListing({
-        title,
-        titleAm,
-        categorySlug,
-        description,
-        descriptionAm,
-        priceEtb,
-        stock: 1,
-        condition,
-        city: cityName || location || 'Addis Ababa',
-        subCity,
-        originType,
-        listingType: isMotor || categorySlug === 'real-estate' ? 'classified' : 'retail',
-        sellerPhone: whatsappPhone,
-        telegramHandle,
-        images: imageUrls,
-        attributes: {
-          ...(isMotor
-            ? {
-                make: motorMake,
-                model: motorModel,
-                year: motorYear ? Number(motorYear) : '',
-                mileage_km: mileageKm ? Number(mileageKm) : '',
-                transmission,
-                fuel_type: fuelType,
-                plate_code: plateCode,
-                libre_status: libreStatus,
-              }
-            : {
-                warranty_status: warrantyStatus,
-              }),
-          ...(liveProofStampedAt ? { live_proof_stamped_at: liveProofStampedAt } : {}),
-          ...(minOfferEtb ? { min_offer_etb: Number(minOfferEtb) } : {}),
-          ...(groupDealDiscountPct
-            ? {
-                group_deal_target: Math.max(2, Number(groupDealTarget) || 3),
-                group_deal_discount_pct: Number(groupDealDiscountPct),
-              }
-            : {}),
-          ...(voiceNoteUrl ? { voice_note_attached: 'yes' } : {}),
-        },
-      });
+      if (isSupabaseConfigured) {
+        await createSupabaseListing({
+          title,
+          titleAm,
+          categorySlug,
+          description,
+          descriptionAm,
+          priceEtb,
+          stock: 1,
+          condition,
+          city: cityName || location || 'Addis Ababa',
+          subCity,
+          originType,
+          listingType: isMotor || categorySlug === 'real-estate' ? 'classified' : 'retail',
+          sellerPhone: whatsappPhone,
+          telegramHandle,
+          images: imageUrls,
+          attributes: builtAttributes,
+        });
+      } else {
+        const res = await fetch('/api/products', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({
+            title,
+            title_am: titleAm,
+            category_slug: categorySlug,
+            description,
+            description_am: descriptionAm,
+            price_etb: priceEtb,
+            currency: 'ETB',
+            stock: 1,
+            condition:
+              condition === 'new' ? 'Brand New' : condition === 'locally_used' ? 'Locally Used' : 'Foreign Used',
+            city: cityName || location || 'Addis Ababa',
+            origin_type: originType,
+            listing_type: isMotor || categorySlug === 'real-estate' ? 'classified' : 'retail',
+            images: imageUrls,
+            attributes: builtAttributes,
+            promote_featured: promoteFeatured,
+            featured_payment_ref: featuredRef,
+          }),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const d = await res.json();
+          if (!res.ok) {
+            throw new Error(d.error || 'Could not publish listing.');
+          }
+        } else {
+          await createCloudListing({
+            title,
+            title_am: titleAm,
+            category_slug: categorySlug,
+            price_etb: priceEtb,
+            condition:
+              condition === 'new' ? 'Brand New' : condition === 'locally_used' ? 'Locally Used' : 'Foreign Used',
+            city: cityName || location || 'Addis Ababa',
+            origin_type: originType,
+            images: imageUrls,
+            description,
+            description_am: descriptionAm,
+            seller_id: user?.id,
+            seller_name: user?.name,
+            seller_phone: whatsappPhone,
+            listing_type: isMotor || categorySlug === 'real-estate' ? 'classified' : 'retail',
+          });
+        }
+      }
 
       setTitle('');
       setTitleAm('');
@@ -235,7 +315,11 @@ export function PostListingModal({
       setWarrantyStatus('');
       onListingCreated();
       onClose();
-      onNotify('Listing published live to Supabase cloud database!');
+      onNotify(
+        isSupabaseConfigured
+          ? 'Listing published live to cloud database!'
+          : 'Listing submitted successfully!'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Could not publish listing.');
     } finally {

@@ -209,13 +209,19 @@ function formatSupabaseError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String((err as { message?: string })?.message || '');
   const low = raw.toLowerCase();
   if (low.includes('invalid login credentials')) {
-    return 'Incorrect email or password. Double-check your credentials or create an account.';
+    return 'Incorrect email or password. Double-check your credentials or use Forgot Password.';
   }
   if (low.includes('email not confirmed')) {
     return 'Please confirm your email address from the verification link we sent you before signing in.';
   }
-  if (low.includes('user already registered')) {
-    return 'An account with this email already exists. Switch to Sign In instead.';
+  if (low.includes('user already registered') || low.includes('already exists')) {
+    return 'An account with this email already exists. Switch to Sign In or reset your password.';
+  }
+  if (low.includes('password should be at least') || low.includes('weak password')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (low.includes('relation') && low.includes('does not exist')) {
+    return 'Supabase tables are not initialized yet. Run supabase/schema.sql in your Supabase Dashboard SQL Editor.';
   }
   if (low.includes('rate limit')) {
     return 'Too many attempts. Please wait a minute and try again.';
@@ -251,10 +257,14 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
   const sb = assertSupabase();
   const normalizedPhone = normalizeEthiopianPhoneE164(payload.phone) || payload.phone.trim();
 
+  const redirectOrigin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : undefined;
+
   const { data, error } = await sb.auth.signUp({
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
     options: {
+      ...(redirectOrigin ? { emailRedirectTo: redirectOrigin } : {}),
       data: {
         full_name: payload.fullName.trim(),
         phone: normalizedPhone,
@@ -274,6 +284,10 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
   if (!data.user) {
     throw new Error('Supabase did not return a user record. Please try again.');
   }
+  // When Confirm Email is enabled, Supabase returns an obfuscated user with empty identities for duplicate emails
+  if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error('An account with this email already exists. Switch to Sign In or reset your password.');
+  }
 
   const profileFallback: SupabaseProfileRow = {
     id: data.user.id,
@@ -292,7 +306,12 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
 
   // Upsert profile when a session exists immediately (when email confirm is disabled)
   if (data.session) {
-    await sb.from('profiles').upsert(profileFallback, { onConflict: 'id' });
+    const { error: profileUpsertErr } = await sb
+      .from('profiles')
+      .upsert(profileFallback, { onConflict: 'id' });
+    if (profileUpsertErr) {
+      console.warn('Supabase profile upsert notice:', profileUpsertErr.message);
+    }
   }
 
   const { data: fetchedProfile } = data.session
@@ -400,6 +419,73 @@ export async function getCurrentSupabaseSessionAndProfile(): Promise<{
     user: mapSupabaseProfileToUser(resolvedProfile, session.user.email || ''),
     authUserId: session.user.id,
   };
+}
+
+export async function getCurrentSupabaseUserId(): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user?.id || null;
+}
+
+export async function sendSupabasePasswordReset(email: string): Promise<void> {
+  const sb = assertSupabase();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Enter your account email address.');
+  }
+  const redirectTo =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/?auth=recovery`
+      : undefined;
+  const { error } = await sb.auth.resetPasswordForEmail(
+    cleanEmail,
+    redirectTo ? { redirectTo } : undefined,
+  );
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Could not send password reset email.'));
+  }
+}
+
+export async function updateSupabasePassword(
+  newPassword: string,
+  currentPassword?: string,
+): Promise<void> {
+  const sb = assertSupabase();
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters.');
+  }
+  if (currentPassword) {
+    const { data: userRes } = await sb.auth.getUser();
+    const userEmail = userRes.user?.email;
+    if (userEmail) {
+      const { error: verifyErr } = await sb.auth.signInWithPassword({
+        email: userEmail,
+        password: currentPassword,
+      });
+      if (verifyErr) {
+        throw new Error('Current password is incorrect.');
+      }
+    }
+  }
+  const { error } = await sb.auth.updateUser({ password: newPassword });
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Could not update password.'));
+  }
+}
+
+export async function fetchSupabaseSellerListings(sellerAuthId: string): Promise<Product[]> {
+  if (!isSupabaseConfigured || !supabase || !sellerAuthId) return [];
+  const { data, error } = await supabase
+    .from('listings')
+    .select('*')
+    .eq('seller_id', sellerAuthId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) {
+    console.warn('Supabase seller listings query warning:', error.message);
+    return [];
+  }
+  return ((data || []) as SupabaseListingRow[]).map(mapSupabaseListingToProduct);
 }
 
 // =============================================================================

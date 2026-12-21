@@ -18,16 +18,33 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  updatePassword,
+  updateProfile,
+} from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { auth } from '../lib/firebase';
 import { ADMIN_PHONE_LOCAL, formatMoney, SUPPORT_EMAIL, SUPPORT_PHONE } from '../lib/i18n';
-import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  getCloudOrdersForCurrentUser,
+  getCloudUserAndSellerProfile,
+  saveCloudSellerApplication,
+  saveCloudUser,
+} from '../services/firestoreMarketplace';
 import {
   fetchSupabaseOrdersForCurrentUser,
+  sendSupabasePasswordReset,
   signInWithSupabase,
   signUpWithSupabase,
   trackSupabaseGuestOrder,
+  updateSupabasePassword,
 } from '../services/supabaseMarketplace';
 import type { CurrencyCode, MarketplaceUser, Order, SellerNotification } from '../types/marketplace';
 
@@ -41,6 +58,8 @@ interface AuthModalProps {
   onAuthSuccess: (token: string, user: MarketplaceUser) => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
+  recoveryMode?: boolean;
+  onRecoveryComplete?: () => void;
 }
 
 export function AuthModal({
@@ -53,6 +72,8 @@ export function AuthModal({
   onAuthSuccess,
   onLogout,
   onNotify,
+  recoveryMode = false,
+  onRecoveryComplete,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'track'>(user ? 'track' : 'login');
   const [role, setRole] = useState<'buyer' | 'seller'>('buyer');
@@ -64,6 +85,17 @@ export function AuthModal({
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
+
+  // Forgot password / Recovery state
+  const [showForgotPass, setShowForgotPass] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState('');
+  const [forgotErr, setForgotErr] = useState('');
+  const [recoveryNewPass, setRecoveryNewPass] = useState('');
+  const [recoveryConfirmPass, setRecoveryConfirmPass] = useState('');
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryErr, setRecoveryErr] = useState('');
 
   // Admin password setup / update state
   const [showAdminPassSetup, setShowAdminPassSetup] = useState(false);
@@ -124,7 +156,7 @@ export function AuthModal({
     };
   }, [open]);
 
-  // Fetch authenticated buyer orders from Supabase when signed in
+  // Fetch authenticated buyer orders from Supabase, Express backend, or Firestore when signed in
   useEffect(() => {
     if (!open || !user) return;
     if (isSupabaseConfigured) {
@@ -133,7 +165,32 @@ export function AuthModal({
         .catch(() => {});
       return;
     }
-    setOrders([]);
+    if (authToken) {
+      fetch('/api/orders', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      })
+        .then(async (res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('application/json')) {
+            const data = await res.json();
+            if (Array.isArray(data.orders)) {
+              setOrders(data.orders);
+              return;
+            }
+          }
+          const cloudOrders = await getCloudOrdersForCurrentUser();
+          setOrders(cloudOrders);
+        })
+        .catch(() => {
+          getCloudOrdersForCurrentUser()
+            .then((cloudOrders) => setOrders(cloudOrders))
+            .catch(() => {});
+        });
+      return;
+    }
+    getCloudOrdersForCurrentUser()
+      .then((rows) => setOrders(rows))
+      .catch(() => {});
   }, [open, user, authToken]);
 
   if (!open) return null;
@@ -180,16 +237,71 @@ export function AuthModal({
       setLoginError('Email and password are required.');
       return;
     }
-    if (!isSupabaseConfigured) {
-      setLoginError(getSupabaseConfigError());
-      return;
-    }
     setLoginSubmitting(true);
     try {
-      const result = await signInWithSupabase(loginEmail.trim(), loginPassword);
-      onAuthSuccess(result.token, result.user);
-      onNotify(`Welcome back, ${result.user.name}.`);
-      onClose();
+      const cleanEmail = loginEmail.trim().toLowerCase();
+      if (isSupabaseConfigured) {
+        const result = await signInWithSupabase(cleanEmail, loginPassword);
+        onAuthSuccess(result.token, result.user);
+        onNotify(`Welcome back, ${result.user.name}.`);
+        onClose();
+        return;
+      }
+
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password: loginPassword }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          setLoginError(data.error || 'Invalid email or password.');
+          return;
+        }
+        onAuthSuccess(data.token, data.user);
+        onNotify(`Welcome back, ${data.user.name}.`);
+        onClose();
+        return;
+      }
+
+      // Static deployment fallback (try Firebase Email/Password if enabled, otherwise guide to Google Sign-In)
+      try {
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, loginPassword);
+        const idToken = await cred.user.getIdToken();
+        await saveCloudUser({
+          name: cred.user.displayName || cleanEmail.split('@')[0],
+          email: cleanEmail,
+        }).catch(() => {});
+        const mappedUser: MarketplaceUser = (await getCloudUserAndSellerProfile(cred.user.uid).catch(() => null)) || {
+          id: Date.now(),
+          name: cred.user.displayName || cleanEmail.split('@')[0],
+          email: cleanEmail,
+          role: cleanEmail === SUPPORT_EMAIL.toLowerCase() ? 'admin' : 'buyer',
+          phone: cred.user.phoneNumber || '',
+          city: 'Addis Ababa',
+          country: 'Ethiopia',
+          subscription_tier: 'free',
+          seller_verified: cleanEmail === SUPPORT_EMAIL.toLowerCase(),
+          verification_status: cleanEmail === SUPPORT_EMAIL.toLowerCase() ? 'verified' : 'none',
+          suspended: false,
+          referral_code: '',
+          created_at: new Date().toISOString(),
+        };
+        onAuthSuccess(idToken, mappedUser);
+        onNotify(`Welcome back, ${mappedUser.name}.`);
+        onClose();
+      } catch (fbErr) {
+        const fbMsg = fbErr instanceof Error ? fbErr.message : '';
+        if (fbMsg.includes('operation-not-allowed') || fbMsg.includes('admin-restricted')) {
+          setLoginError('Use "Continue with Google" below for instant 1-click sign-in on this domain.');
+        } else if (fbMsg.includes('invalid-credential') || fbMsg.includes('wrong-password') || fbMsg.includes('user-not-found')) {
+          setLoginError('Invalid email or password. Or click "Continue with Google" below.');
+        } else {
+          setLoginError(fbMsg || 'Sign in failed. Try "Continue with Google" below.');
+        }
+      }
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Sign in failed. Check your email and password.');
     } finally {
@@ -236,6 +348,11 @@ export function AuthModal({
             : { currentPassword: adminProofSecret, passcode: adminProofSecret }),
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setAdminSetupError('Admin password endpoint is only active on the Express backend server.');
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setAdminSetupError(data.error || 'Unable to save admin password.');
@@ -257,16 +374,94 @@ export function AuthModal({
     }
   }
 
+  async function handleForgotPasswordSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setForgotErr('');
+    setForgotMsg('');
+    const targetEmail = (forgotEmail || loginEmail).trim().toLowerCase();
+    const emailErr = validateEmail(targetEmail);
+    if (emailErr) {
+      setForgotErr(emailErr);
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      if (isSupabaseConfigured) {
+        await sendSupabasePasswordReset(targetEmail);
+        setForgotMsg(`Password reset instructions sent to ${targetEmail}. Check your inbox and spam folder.`);
+        onNotify('Password reset email sent.');
+        return;
+      }
+
+      await sendPasswordResetEmail(auth, targetEmail);
+      setForgotMsg(`Password reset email sent to ${targetEmail}. Check your inbox and spam folder.`);
+      onNotify('Password reset email sent.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('operation-not-allowed') || msg.includes('user-not-found')) {
+        setForgotErr(
+          `Use "Continue with Google" to access your account immediately, or contact Admin at ${SUPPORT_PHONE} for password assistance.`
+        );
+      } else {
+        setForgotErr(msg || 'Could not send password reset email.');
+      }
+    } finally {
+      setForgotBusy(false);
+    }
+  }
+
+  async function handleCompleteRecovery(e: React.FormEvent) {
+    e.preventDefault();
+    setRecoveryErr('');
+    if (!recoveryNewPass || recoveryNewPass.length < 6) {
+      setRecoveryErr('New password must be at least 6 characters.');
+      return;
+    }
+    if (recoveryNewPass !== recoveryConfirmPass) {
+      setRecoveryErr('New password and confirmation do not match.');
+      return;
+    }
+    setRecoveryBusy(true);
+    try {
+      await updateSupabasePassword(recoveryNewPass);
+      setRecoveryNewPass('');
+      setRecoveryConfirmPass('');
+      onRecoveryComplete?.();
+      onNotify('Your password has been updated. You are signed in!');
+      onClose();
+    } catch (err) {
+      setRecoveryErr(err instanceof Error ? err.message : 'Failed to update recovered password.');
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }
+
   async function handleChangeAccountPassword(e: React.FormEvent) {
     e.preventDefault();
     setChangePassMsg('');
-    if (!authToken) return;
+    if (newAccountPass.length < 6) {
+      setChangePassMsg('New password must be at least 6 characters.');
+      return;
+    }
     if (newAccountPass !== confirmAccountPass) {
       setChangePassMsg('New password and confirmation do not match.');
       return;
     }
     setChangePassBusy(true);
     try {
+      if (isSupabaseConfigured) {
+        await updateSupabasePassword(newAccountPass, currentAccountPass || undefined);
+        setCurrentAccountPass('');
+        setNewAccountPass('');
+        setConfirmAccountPass('');
+        setChangePassMsg('Password updated successfully.');
+        onNotify('Account password updated.');
+        return;
+      }
+      if (!authToken) {
+        setChangePassMsg('Sign in required to change password.');
+        return;
+      }
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
         headers: {
@@ -278,6 +473,20 @@ export function AuthModal({
           newPassword: newAccountPass,
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        if (auth.currentUser) {
+          await updatePassword(auth.currentUser, newAccountPass);
+          setCurrentAccountPass('');
+          setNewAccountPass('');
+          setConfirmAccountPass('');
+          setChangePassMsg('Password updated successfully.');
+          onNotify('Account password updated.');
+          return;
+        }
+        setChangePassMsg('Sign in with Google or email first to update your password.');
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setChangePassMsg(data.error || 'Password update failed.');
@@ -291,8 +500,8 @@ export function AuthModal({
       setConfirmAccountPass('');
       setChangePassMsg('Password updated successfully.');
       onNotify('Account password updated.');
-    } catch {
-      setChangePassMsg('Network error updating password.');
+    } catch (err) {
+      setChangePassMsg(err instanceof Error ? err.message : 'Unable to update password.');
     } finally {
       setChangePassBusy(false);
     }
@@ -300,9 +509,11 @@ export function AuthModal({
 
   async function handleGoogleSignIn() {
     setLoginError('');
+    setGeneralError('');
     setGoogleSubmitting(true);
     try {
       const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, provider);
       const idToken = await cred.user.getIdToken();
       const res = await fetch('/api/auth/firebase', {
@@ -310,16 +521,78 @@ export function AuthModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setLoginError(data.error || 'Google sign-in verification failed.');
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          setLoginError(data.error || 'Google sign-in verification failed.');
+          setGeneralError(data.error || 'Google sign-in verification failed.');
+          return;
+        }
+        onAuthSuccess(data.token, data.user);
+        onNotify(`Signed in as ${data.user.name}`);
+        onClose();
         return;
       }
-      onAuthSuccess(data.token, data.user);
-      onNotify(`Signed in as ${data.user.name}`);
+
+      // Static deployment path: authenticate directly via Firebase Auth + Firestore
+      const fbEmail = (cred.user.email || '').trim().toLowerCase();
+      const isAdminEmail = fbEmail === SUPPORT_EMAIL.toLowerCase();
+      const displayName = (cred.user.displayName || name.trim() || fbEmail.split('@')[0] || 'FINDIT Member').trim();
+
+      await saveCloudUser({
+        name: displayName,
+        email: fbEmail,
+        phone: phone.trim() || cred.user.phoneNumber || '',
+        city: city.trim() || 'Addis Ababa',
+        country: 'Ethiopia',
+      }).catch(() => {});
+
+      if (mode === 'register' && role === 'seller') {
+        await saveCloudSellerApplication({
+          userId: cred.user.uid,
+          fullName: displayName,
+          businessName: businessName.trim() || name.trim() || displayName,
+          phone: phone.trim(),
+          email: fbEmail,
+          city: city.trim() || 'Addis Ababa',
+          address: city.trim() || 'Addis Ababa',
+          businessCategory,
+          sellerDescription: 'Registered via FINDIT ETHIO Marketplace.',
+        }).catch(() => {});
+      }
+
+      const cloudProfile = await getCloudUserAndSellerProfile(cred.user.uid).catch(() => null);
+      const fallbackUser: MarketplaceUser = cloudProfile || {
+        id: Math.floor(Date.now() / 1000),
+        name: displayName,
+        email: fbEmail,
+        role: isAdminEmail ? 'admin' : mode === 'register' && role === 'seller' ? 'seller' : 'buyer',
+        phone: phone.trim() || cred.user.phoneNumber || '',
+        city: city.trim() || 'Addis Ababa',
+        country: 'Ethiopia',
+        subscription_tier: 'free',
+        seller_verified: isAdminEmail,
+        verification_status: isAdminEmail ? 'verified' : role === 'seller' ? 'pending' : 'none',
+        suspended: false,
+        referral_code: '',
+        created_at: new Date().toISOString(),
+        seller_profile: null,
+      };
+
+      onAuthSuccess(idToken, fallbackUser);
+      onNotify(`Signed in as ${fallbackUser.name}`);
       onClose();
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Google sign-in cancelled.');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('unauthorized-domain')) {
+        const domainErr =
+          'Google sign-in requires adding this domain to Firebase Authorized Domains. Please sign in or register using Email & Password above.';
+        setLoginError(domainErr);
+        setGeneralError(domainErr);
+      } else {
+        setLoginError(msg || 'Google sign-in cancelled.');
+      }
     } finally {
       setGoogleSubmitting(false);
     }
@@ -352,43 +625,137 @@ export function AuthModal({
       return;
     }
 
-    if (!isSupabaseConfigured) {
-      setGeneralError(getSupabaseConfigError());
-      return;
-    }
-
     setSubmitting(true);
     try {
+      const cleanEmail = email.trim().toLowerCase();
       const cleanPhone = phone.trim().replace(/[\s-]/g, '');
-      const result = await signUpWithSupabase({
-        email: email.trim().toLowerCase(),
-        password,
-        fullName: name.trim(),
-        phone: cleanPhone,
-        operatingCity: city.trim() || 'Addis Ababa',
-        accountType: role,
-        businessName: role === 'seller' ? (businessName.trim() || name.trim()) : undefined,
-        businessCategory: role === 'seller' ? businessCategory : undefined,
-      });
+      const cleanCity = city.trim() || 'Addis Ababa';
 
-      if (result.needsEmailConfirmation) {
-        setGeneralError(
-          'Account created! Please check your email inbox to confirm your address, then switch to Sign In.'
+      if (isSupabaseConfigured) {
+        const result = await signUpWithSupabase({
+          email: cleanEmail,
+          password,
+          fullName: name.trim(),
+          phone: cleanPhone,
+          operatingCity: cleanCity,
+          accountType: role,
+          businessName: role === 'seller' ? (businessName.trim() || name.trim()) : undefined,
+          businessCategory: role === 'seller' ? businessCategory : undefined,
+        });
+
+        if (result.needsEmailConfirmation) {
+          setGeneralError(
+            'Account created! Please check your email inbox to confirm your address, then switch to Sign In.'
+          );
+          onNotify('Confirmation email sent. Verify your email to sign in.');
+          return;
+        }
+
+        setRegSuccess({
+          user: result.user,
+          token: result.token,
+          role,
+        });
+        onNotify(
+          role === 'seller'
+            ? 'Seller storefront created in cloud database!'
+            : 'Buyer account created successfully.'
         );
-        onNotify('Confirmation email sent. Verify your email to sign in.');
         return;
       }
 
-      setRegSuccess({
-        user: result.user,
-        token: result.token,
-        role,
+      // Express Backend Primary Registration
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: cleanEmail,
+          password,
+          role,
+          phone: cleanPhone,
+          city: cleanCity,
+          country: 'Ethiopia',
+          businessName: role === 'seller' ? (businessName.trim() || name.trim()) : undefined,
+          businessCategory: role === 'seller' ? businessCategory : undefined,
+        }),
       });
-      onNotify(
-        role === 'seller'
-          ? 'Seller storefront created in cloud database!'
-          : 'Buyer account created successfully.'
-      );
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          setGeneralError(data.error || 'Registration failed. Please check your details.');
+          return;
+        }
+        setRegSuccess({
+          user: data.user,
+          token: data.token,
+          role,
+        });
+        onNotify(
+          role === 'seller'
+            ? 'Seller storefront registered and saved!'
+            : 'Buyer account created successfully.'
+        );
+        return;
+      }
+
+      // Static Host Fallback (Firebase Email/Password if enabled, otherwise guide to 1-click Google Sign-In)
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {});
+        await sendEmailVerification(cred.user).catch(() => {});
+        const idToken = await cred.user.getIdToken();
+        const fbUser: MarketplaceUser = {
+          id: Math.floor(Date.now() / 1000),
+          name: name.trim(),
+          email: cleanEmail,
+          role,
+          phone: cleanPhone,
+          city: cleanCity,
+          country: 'Ethiopia',
+          subscription_tier: 'free',
+          seller_verified: false,
+          verification_status: role === 'seller' ? 'pending' : 'none',
+          suspended: false,
+          referral_code: '',
+          created_at: new Date().toISOString(),
+          seller_profile:
+            role === 'seller'
+              ? {
+                  id: 1,
+                  user_id: 1,
+                  business_name: businessName.trim() || name.trim(),
+                  business_category: businessCategory,
+                  seller_description: 'Registered merchant storefront.',
+                  city: cleanCity,
+                  address: cleanCity,
+                  logo_url: '',
+                  verification_docs: [],
+                  phone_verified: false,
+                  application_status: 'pending',
+                  admin_notes: '',
+                  approved_at: null,
+                  created_at: new Date().toISOString(),
+                }
+              : null,
+        };
+        setRegSuccess({
+          user: fbUser,
+          token: idToken,
+          role,
+        });
+        onNotify('Account created! Verification link sent to your email.');
+      } catch (fbErr) {
+        const fbMsg = fbErr instanceof Error ? fbErr.message : '';
+        if (fbMsg.includes('operation-not-allowed') || fbMsg.includes('admin-restricted')) {
+          setGeneralError('Use "Continue with Google" below for instant 1-click buyer or seller registration.');
+        } else if (fbMsg.includes('email-already-in-use')) {
+          setGeneralError('An account with this email already exists. Switch to Sign In.');
+        } else {
+          setGeneralError(fbMsg || 'Registration failed. Click "Continue with Google" below for instant registration.');
+        }
+      }
     } catch (err) {
       setGeneralError(err instanceof Error ? err.message : 'Registration failed. Please check your details.');
     } finally {
@@ -410,19 +777,49 @@ export function AuthModal({
       setTrackError('Enter both your Order Code (e.g. EF-20261221-1234) and phone or email.');
       return;
     }
-    if (!isSupabaseConfigured) {
-      setTrackError(getSupabaseConfigError());
-      return;
-    }
     setTrackSubmitting(true);
     try {
-      const matchedOrder = await trackSupabaseGuestOrder(trackOrderNum.trim(), trackPhone.trim());
-      if (!matchedOrder) {
-        setOrders([]);
-        setTrackError('No order found matching that order code and phone/email combination.');
+      if (isSupabaseConfigured) {
+        const matchedOrder = await trackSupabaseGuestOrder(trackOrderNum.trim(), trackPhone.trim());
+        if (!matchedOrder) {
+          setOrders([]);
+          setTrackError('No order found matching that order code and phone/email combination.');
+          return;
+        }
+        setOrders([matchedOrder]);
         return;
       }
-      setOrders([matchedOrder]);
+
+      const params = new URLSearchParams({
+        orderNumber: trackOrderNum.trim(),
+        phone: trackPhone.trim(),
+      });
+      const res = await fetch(`/api/orders?${params.toString()}`);
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          setOrders([]);
+          setTrackError(data.error || 'No order found matching that order code and phone.');
+          return;
+        }
+        setOrders(Array.isArray(data.orders) ? data.orders : []);
+        return;
+      }
+
+      const cloudOrders = await getCloudOrdersForCurrentUser();
+      const matched = cloudOrders.filter(
+        (o) =>
+          o.order_number.toLowerCase() === trackOrderNum.trim().toLowerCase() &&
+          (o.buyer_phone.toLowerCase() === trackPhone.trim().toLowerCase() ||
+            o.buyer_email.toLowerCase() === trackPhone.trim().toLowerCase())
+      );
+      if (matched.length === 0) {
+        setOrders([]);
+        setTrackError('Sign in to view your saved cloud orders, or check your order code and phone.');
+        return;
+      }
+      setOrders(matched);
     } catch (err) {
       setOrders([]);
       setTrackError(err instanceof Error ? err.message : 'Unable to retrieve order details.');
@@ -432,66 +829,91 @@ export function AuthModal({
   }
 
   async function handleFileDispute(orderId: number) {
-    const res = await fetch('/api/disputes', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: JSON.stringify({
-        type: 'order_dispute',
-        targetId: orderId,
-        reason: disputeReason,
-        details: `Buyer dispute on Order #${orderId}`,
-      }),
-    });
-    if (res.ok) {
-      setDisputeOrderId(null);
-      onNotify('Dispute submitted for Trust & Safety review.');
+    try {
+      const res = await fetch('/api/disputes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          type: 'order_dispute',
+          targetId: orderId,
+          reason: disputeReason,
+          details: `Buyer dispute on Order #${orderId}`,
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json') && res.ok) {
+        setDisputeOrderId(null);
+        onNotify('Dispute submitted for Trust & Safety review.');
+      } else {
+        onNotify(`Please contact Support Desk (${SUPPORT_PHONE}) with Order #${orderId} for immediate review.`);
+      }
+    } catch {
+      onNotify(`Please contact Support Desk (${SUPPORT_PHONE}) with Order #${orderId}.`);
     }
   }
 
   async function handleCancelOrder(orderId: number) {
-    const res = await fetch(`/api/orders/${orderId}/cancel`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    const d = await res.json();
-    if (!res.ok) {
-      onNotify(d.error || 'Could not cancel order.');
-      return;
-    }
-    onNotify('Order cancelled before shipment. Stock restored.');
-    const refRes = await fetch('/api/orders', { headers: { Authorization: `Bearer ${authToken}` } });
-    if (refRes.ok) {
-      const refData = await refRes.json();
-      if (Array.isArray(refData.orders)) setOrders(refData.orders);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/cancel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        onNotify(`To cancel an order right away, call or message ${SUPPORT_PHONE}.`);
+        return;
+      }
+      const d = await res.json();
+      if (!res.ok) {
+        onNotify(d.error || 'Could not cancel order.');
+        return;
+      }
+      onNotify('Order cancelled before shipment. Stock restored.');
+      const refRes = await fetch('/api/orders', { headers: { Authorization: `Bearer ${authToken}` } });
+      if (refRes.ok && (refRes.headers.get('content-type') || '').includes('application/json')) {
+        const refData = await refRes.json();
+        if (Array.isArray(refData.orders)) setOrders(refData.orders);
+      }
+    } catch {
+      onNotify('Could not cancel order.');
     }
   }
 
   async function handleConfirmDelivery(orderId: number) {
-    const res = await fetch(`/api/orders/${orderId}/confirm-delivery`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({}),
-    });
-    const d = await res.json();
-    if (!res.ok) {
-      onNotify(d.error || 'Could not confirm delivery.');
-      return;
-    }
-    onNotify(
-      d.order?.escrow_status === 'released'
-        ? 'Delivery confirmed! Settlement released to seller wallet.'
-        : 'Delivery confirmed!'
-    );
-    const refRes = await fetch('/api/orders', { headers: { Authorization: `Bearer ${authToken}` } });
-    if (refRes.ok) {
-      const refData = await refRes.json();
-      if (Array.isArray(refData.orders)) setOrders(refData.orders);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/confirm-delivery`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({}),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        onNotify(`Delivery confirmation received locally. Support Desk: ${SUPPORT_PHONE}.`);
+        return;
+      }
+      const d = await res.json();
+      if (!res.ok) {
+        onNotify(d.error || 'Could not confirm delivery.');
+        return;
+      }
+      onNotify(
+        d.order?.escrow_status === 'released'
+          ? 'Delivery confirmed! Settlement released to seller wallet.'
+          : 'Delivery confirmed!'
+      );
+      const refRes = await fetch('/api/orders', { headers: { Authorization: `Bearer ${authToken}` } });
+      if (refRes.ok && (refRes.headers.get('content-type') || '').includes('application/json')) {
+        const refData = await refRes.json();
+        if (Array.isArray(refData.orders)) setOrders(refData.orders);
+      }
+    } catch {
+      onNotify('Could not confirm delivery.');
     }
   }
 
@@ -542,8 +964,58 @@ export function AuthModal({
 
         {/* Scrollable Content Container with Bottom Padding for Mobile Nav safety */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 md:pb-6 space-y-4">
-          {/* Post-Registration Success View */}
-          {regSuccess ? (
+          {recoveryMode ? (
+            <form onSubmit={handleCompleteRecovery} className="space-y-3.5 py-2">
+              <div className="p-3.5 rounded-xl bg-[#EFEAE0] dark:bg-[#19231E] border border-[#DDD5C4] dark:border-[#24322A] text-xs space-y-1">
+                <p className="font-semibold text-[#0F291E] dark:text-[#E2BC5B]">Set New Account Password</p>
+                <p className="text-[11px] text-[#4D5550] dark:text-[#C7D2CC]">
+                  Enter your new password below to complete account recovery.
+                </p>
+              </div>
+              {recoveryErr && (
+                <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 rounded-xl text-xs text-red-600 dark:text-red-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{recoveryErr}</span>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
+                  New Password (min 6 characters) *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  value={recoveryNewPass}
+                  onChange={(e) => setRecoveryNewPass(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0D1310] border border-[#DDD5C4] dark:border-[#24322A] rounded-xl text-[#161A18] dark:text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#4D5550] dark:text-[#A9B4AD] mb-1">
+                  Confirm New Password *
+                </label>
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  value={recoveryConfirmPass}
+                  onChange={(e) => setRecoveryConfirmPass(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0D1310] border border-[#DDD5C4] dark:border-[#24322A] rounded-xl text-[#161A18] dark:text-white outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={recoveryBusy}
+                className="w-full py-2.5 text-xs font-semibold bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] rounded-xl hover:opacity-95 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              >
+                {recoveryBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{recoveryBusy ? 'Saving New Password...' : 'Save New Password'}</span>
+              </button>
+            </form>
+          ) : regSuccess ? (
             <div className="space-y-4 py-2">
               <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/40 text-[#121A15] dark:text-emerald-100 space-y-2">
                 <div className="flex items-center gap-2">
@@ -886,6 +1358,56 @@ export function AuthModal({
                       </button>
                     </div>
                   </div>
+
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForgotPass((v) => !v);
+                        setForgotErr('');
+                        setForgotMsg('');
+                        if (!forgotEmail && loginEmail) setForgotEmail(loginEmail);
+                      }}
+                      className="text-[11px] font-semibold text-[#0F291E] dark:text-[#E2BC5B] hover:underline"
+                    >
+                      {showForgotPass ? 'Hide Password Reset' : 'Forgot Password?'}
+                    </button>
+                  </div>
+
+                  {showForgotPass && (
+                    <div className="p-3.5 rounded-xl bg-[#F4EFE6] dark:bg-[#0D1310] border border-[#DDD5C4] dark:border-[#24322A] space-y-2.5 text-xs">
+                      <p className="text-[11px] font-medium text-[#4D5550] dark:text-[#C7D2CC]">
+                        Enter your account email and we will send a password recovery link.
+                      </p>
+                      {forgotErr && (
+                        <div className="p-2.5 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 rounded-lg text-[11px] text-red-600 dark:text-red-300">
+                          {forgotErr}
+                        </div>
+                      )}
+                      {forgotMsg && (
+                        <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-400/50 rounded-lg text-[11px] text-emerald-800 dark:text-emerald-200">
+                          {forgotMsg}
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <input
+                          type="email"
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          placeholder="you@domain.com"
+                          className="flex-1 px-3 py-2 bg-white dark:bg-[#141D18] border border-[#DDD5C4] dark:border-[#24322A] rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          disabled={forgotBusy}
+                          onClick={(e) => void handleForgotPasswordSubmit(e)}
+                          className="px-3.5 py-2 rounded-lg bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] font-semibold shrink-0"
+                        >
+                          {forgotBusy ? 'Sending...' : 'Send Link'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <button
                     type="submit"
@@ -1265,6 +1787,16 @@ export function AuthModal({
                           ? 'Register Seller Storefront'
                           : 'Create Buyer Account'}
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={googleSubmitting}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="w-full py-2.5 text-xs font-semibold bg-white dark:bg-[#131B17] text-[#161A18] dark:text-[#FAF8F3] border border-[#DDD5C4] dark:border-[#24342C] rounded-xl hover:bg-[#F3EFE6] dark:hover:bg-[#1C2822] disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-2"
+                  >
+                    {googleSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 text-[#0F291E] dark:text-[#E2BC5B]" />}
+                    <span>{googleSubmitting ? 'Connecting Google...' : 'Continue with Google'}</span>
                   </button>
                 </form>
               )}

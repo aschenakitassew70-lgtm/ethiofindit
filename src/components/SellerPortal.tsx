@@ -43,6 +43,13 @@ import type {
   WalletTransaction,
   WholesaleRfq,
 } from '../types/marketplace';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  createSupabaseListing,
+  deleteSupabaseListing,
+  fetchSupabaseSellerListings,
+  getCurrentSupabaseUserId,
+} from '../services/supabaseMarketplace';
 import type { PolicyTab } from './PolicyModal';
 import { SellerOnboardingPage } from './SellerOnboardingPage';
 import { BulkImportModal } from './BulkImportModal';
@@ -291,35 +298,66 @@ export function SellerPortal({
 
   const loadDashboard = useCallback(async () => {
     if (!authToken || !user || (user.role !== 'seller' && user.role !== 'admin')) return;
-    const res = await fetch('/api/sellers/dashboard', {
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (res.ok) {
-      const d = await res.json();
-      setProfile(d.profile || null);
-      setMyProducts(d.products || []);
-      if ((d.products || []).length > 0 && !boostProductId) {
-        setBoostProductId(String(d.products[0].id));
+    try {
+      const res = await fetch('/api/sellers/dashboard', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const d = await res.json();
+        setProfile(d.profile || null);
+        setMyProducts(d.products || []);
+        if ((d.products || []).length > 0 && !boostProductId) {
+          setBoostProductId(String(d.products[0].id));
+        }
+        setSellerOrders(d.sellerOrders || []);
+        setCommissions(d.commissions || []);
+        setInquiries(d.inquiries || []);
+        setNotifications(d.notifications || []);
+        setMyRfqs(d.rfqs || []);
+        setWallet(d.wallet || null);
+        setEscrowHolds(d.escrowHolds || []);
+        setWalletTransactions(d.walletTransactions || []);
+        setPayoutRequests(d.payoutRequests || []);
+        setPromotions(d.promotions || []);
+        setLeads(d.leads || []);
+        setLeadBilling(d.leadBilling || null);
+        setLeadPurchases(d.leadPurchases || []);
+        setReferralLinks(d.referralLinks || []);
+        setReferralCommissions(d.referralCommissions || []);
+        setPaymentRecords(d.paymentRecords || []);
+        if (d.listingQuota) setListingQuota(d.listingQuota);
+        if (d.analytics) setAnalytics(d.analytics);
+        if (d.metrics) setMetrics(d.metrics);
+        return;
       }
-      setSellerOrders(d.sellerOrders || []);
-      setCommissions(d.commissions || []);
-      setInquiries(d.inquiries || []);
-      setNotifications(d.notifications || []);
-      setMyRfqs(d.rfqs || []);
-      setWallet(d.wallet || null);
-      setEscrowHolds(d.escrowHolds || []);
-      setWalletTransactions(d.walletTransactions || []);
-      setPayoutRequests(d.payoutRequests || []);
-      setPromotions(d.promotions || []);
-      setLeads(d.leads || []);
-      setLeadBilling(d.leadBilling || null);
-      setLeadPurchases(d.leadPurchases || []);
-      setReferralLinks(d.referralLinks || []);
-      setReferralCommissions(d.referralCommissions || []);
-      setPaymentRecords(d.paymentRecords || []);
-      if (d.listingQuota) setListingQuota(d.listingQuota);
-      if (d.analytics) setAnalytics(d.analytics);
-      if (d.metrics) setMetrics(d.metrics);
+    } catch {
+      // Fall back to Supabase cloud dashboard when running standalone on Vercel
+    }
+
+    if (isSupabaseConfigured) {
+      if (user.seller_profile) setProfile(user.seller_profile);
+      const uid = await getCurrentSupabaseUserId();
+      if (uid) {
+        const cloudListings = await fetchSupabaseSellerListings(uid);
+        setMyProducts(cloudListings);
+        if (cloudListings.length > 0 && !boostProductId) {
+          setBoostProductId(String(cloudListings[0].id));
+        }
+        setMetrics({
+          totalListings: cloudListings.length,
+          activeProducts: cloudListings.filter((p) => p.approval_status === 'approved').length,
+          pendingApprovals: cloudListings.filter((p) => p.approval_status === 'pending').length,
+          availableInventory: cloudListings.reduce((sum, p) => sum + (Number(p.stock) || 0), 0),
+          incomingOrders: 0,
+          completedOrders: 0,
+          cancelledOrders: 0,
+          earnedGrossEtb: 0,
+          earnedNetEtb: 0,
+          pendingEarningsEtb: 0,
+          totalCommissionEtb: 0,
+        });
+      }
     }
   }, [authToken, user, boostProductId]);
 
@@ -505,48 +543,96 @@ export function SellerPortal({
       onNotify('Enter a valid Telebirr / CBE Birr payment reference (min 6 chars) for Featured or Sponsored placement.');
       return;
     }
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        title,
-        title_am: titleAm,
-        brand,
-        model,
-        category_slug: categorySlug,
-        price_currency: priceCurrency,
-        price_etb: Number(priceAmount),
-        wholesale_price_etb: wholesalePriceEtb ? Number(wholesalePriceEtb) : null,
-        moq: Number(moq) || 1,
-        stock: Number(stock) || 0,
-        condition,
-        city,
-        origin_type: originType,
-        delivery_options: deliveryOptions,
-        images: imageUrls,
-        image_url: imageUrls[0] || '',
-        specs,
-        tag,
-        description,
-        description_am: descriptionAm,
-        is_digital: isDigital,
-        digital_delivery_note: digitalNote,
-        is_featured: isFeatured,
-        is_sponsored: isSponsored,
-        promotion_reference: promotionRef.trim(),
-        agreed_commission_rate: agreedCommissionPct.trim() ? Number(agreedCommissionPct) : null,
-        listing_type: listingType,
-        negotiable,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      onNotify(data.error || 'Failed to upload product.');
-      return;
+    let publishedViaExpress = false;
+    let approvalStatus = 'approved';
+    try {
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          title,
+          title_am: titleAm,
+          brand,
+          model,
+          category_slug: categorySlug,
+          price_currency: priceCurrency,
+          price_etb: Number(priceAmount),
+          wholesale_price_etb: wholesalePriceEtb ? Number(wholesalePriceEtb) : null,
+          moq: Number(moq) || 1,
+          stock: Number(stock) || 0,
+          condition,
+          city,
+          origin_type: originType,
+          delivery_options: deliveryOptions,
+          images: imageUrls,
+          image_url: imageUrls[0] || '',
+          specs,
+          tag,
+          description,
+          description_am: descriptionAm,
+          is_digital: isDigital,
+          digital_delivery_note: digitalNote,
+          is_featured: isFeatured,
+          is_sponsored: isSponsored,
+          promotion_reference: promotionRef.trim(),
+          agreed_commission_rate: agreedCommissionPct.trim() ? Number(agreedCommissionPct) : null,
+          listing_type: listingType,
+          negotiable,
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          onNotify(data.error || 'Failed to upload product.');
+          return;
+        }
+        approvalStatus = data.approvalStatus || 'approved';
+        publishedViaExpress = true;
+      }
+    } catch {
+      // Fall back to Supabase
     }
+
+    if (!publishedViaExpress) {
+      if (!isSupabaseConfigured) {
+        onNotify('Unable to save listing: cloud database is not configured.');
+        return;
+      }
+      try {
+        await createSupabaseListing({
+          title,
+          titleAm,
+          description,
+          descriptionAm,
+          categorySlug,
+          priceEtb: priceCurrency === 'USD' ? Math.round(numericPrice * 125) : numericPrice,
+          stock: Number(stock) || 1,
+          condition: condition.toLowerCase().includes('local')
+            ? 'locally_used'
+            : condition.toLowerCase().includes('foreign')
+              ? 'foreign_used'
+              : 'new',
+          city: city || 'Addis Ababa',
+          originType: originType === 'local' ? 'local' : 'global',
+          listingType: listingType === 'classified' ? 'classified' : 'retail',
+          sellerPhone: user?.phone || '',
+          sellerName: profile?.business_name || user?.name,
+          images: imageUrls,
+          attributes: {
+            make: brand,
+            model,
+          },
+        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'Failed to upload product.');
+        return;
+      }
+    }
+
     setTitle('');
     setTitleAm('');
     setBrand('');
@@ -562,7 +648,7 @@ export function SellerPortal({
     setImageUrls([]);
     setSpecs([{ label: 'Warranty', value: '12 Months Store Warranty' }]);
     onNotify(
-      data.approvalStatus === 'approved'
+      approvalStatus === 'approved'
         ? 'Listing published live on marketplace.'
         : 'Listing submitted to Admin approval queue. It will go live once approved.'
     );
@@ -609,14 +695,30 @@ export function SellerPortal({
   }
 
   async function handleDeleteProduct(id: number) {
-    const res = await fetch(`/api/products/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (res.ok) {
-      onNotify('Listing deleted.');
-      loadDashboard();
-      onCatalogChanged();
+    try {
+      const res = await fetch(`/api/products/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json') && res.ok) {
+        onNotify('Listing deleted.');
+        loadDashboard();
+        onCatalogChanged();
+        return;
+      }
+    } catch {
+      // Fall back to Supabase
+    }
+    if (isSupabaseConfigured) {
+      const match = myProducts.find((p) => p.id === id);
+      const sbUuid = match?.attributes?.supabase_id;
+      if (sbUuid) {
+        await deleteSupabaseListing(sbUuid);
+        onNotify('Listing deleted from cloud database.');
+        loadDashboard();
+        onCatalogChanged();
+      }
     }
   }
 
@@ -2875,6 +2977,7 @@ export function SellerPortal({
         open={bulkImportModalOpen}
         onClose={() => setBulkImportModalOpen(false)}
         user={user}
+        authToken={authToken}
         categories={categories}
         language={language}
         onImported={() => {

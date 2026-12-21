@@ -1,15 +1,18 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
-  setDoc,
+  limit,
   query,
+  setDoc,
+  updateDoc,
   where,
   onSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import type { Category, Product, MarketplaceUser } from '../types/marketplace';
+import type { Category, Product, MarketplaceUser, Order, SellerProfile } from '../types/marketplace';
 
 export const PRODUCTS_COLLECTION = 'products';
 export const CATEGORIES_COLLECTION = 'categories';
@@ -268,32 +271,198 @@ export async function saveCloudSellerApplication(sellerData: {
 
 /**
  * Sync own non-privileged user profile fields to Firestore when Firebase Auth verified session is present.
+ * Respects firestore.rules create vs update field invariants.
  */
-export async function saveCloudUser(user: Partial<MarketplaceUser> & { id: string | number }): Promise<void> {
+export async function saveCloudUser(user: Partial<MarketplaceUser> & { id?: string | number }): Promise<void> {
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     return;
   }
   const uid = auth.currentUser.uid;
   const userRef = doc(db, USERS_COLLECTION, uid);
+  const path = `${USERS_COLLECTION}/${uid}`;
+  const nowIso = new Date().toISOString();
+  const cleanName = String(user.name || auth.currentUser.displayName || auth.currentUser.email?.split('@')[0] || 'FINDIT Member').slice(0, 120);
+  const cleanPhone = String(user.phone || auth.currentUser.phoneNumber || '').slice(0, 40);
+  const cleanCity = String(user.city || 'Addis Ababa').slice(0, 80);
+  const cleanCountry = String(user.country || 'Ethiopia').slice(0, 80);
+
   try {
-    await setDoc(
-      userRef,
-      {
+    const existingSnap = await getDoc(userRef);
+    if (!existingSnap.exists()) {
+      await setDoc(userRef, {
         uid,
-        id: String(user.id),
-        name: String(user.name || '').slice(0, 120),
+        id: String(user.id || uid),
+        name: cleanName,
         email: String(user.email || auth.currentUser.email || '').slice(0, 160),
-        phone: String(user.phone || '').slice(0, 40),
-        city: String(user.city || 'Addis Ababa').slice(0, 80),
+        phone: cleanPhone,
+        city: cleanCity,
+        country: cleanCountry,
         role: 'buyer',
         seller_verified: false,
         verification_status: 'none',
-        updated_at: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    } else {
+      await updateDoc(userRef, {
+        name: cleanName,
+        phone: cleanPhone,
+        city: cleanCity,
+        country: cleanCountry,
+        updated_at: nowIso,
+      });
+    }
   } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
     console.warn('Firestore offline/unavailable (user sync deferred):', err);
+  }
+}
+
+/**
+ * Load authenticated Firebase user's profile and optional seller profile from Firestore.
+ */
+export async function getCloudUserAndSellerProfile(uid: string): Promise<MarketplaceUser | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) {
+    return null;
+  }
+  const userPath = `${USERS_COLLECTION}/${uid}`;
+  let userData: Record<string, unknown> | null = null;
+  try {
+    const userSnap = await getDoc(doc(db, USERS_COLLECTION, uid));
+    if (userSnap.exists()) {
+      userData = userSnap.data();
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      handleFirestoreError(err, OperationType.GET, userPath);
+    }
+  }
+
+  let sellerProfile: SellerProfile | null = null;
+  const sellerPath = `${SELLER_PROFILES_COLLECTION}/${uid}`;
+  try {
+    const sellerSnap = await getDoc(doc(db, SELLER_PROFILES_COLLECTION, uid));
+    if (sellerSnap.exists()) {
+      const sd = sellerSnap.data();
+      sellerProfile = {
+        id: Number(sd.user_id) || 0,
+        user_id: Number(sd.user_id) || 0,
+        business_name: String(sd.business_name || ''),
+        business_category: String(sd.business_category || ''),
+        seller_description: String(sd.seller_description || ''),
+        city: String(sd.city || 'Addis Ababa'),
+        address: String(sd.address || ''),
+        logo_url: String(sd.logo_url || ''),
+        verification_docs: Array.isArray(sd.verification_docs) ? sd.verification_docs.map(String) : [],
+        phone_verified: Boolean(sd.phone_verified),
+        application_status: (sd.application_status as SellerProfile['application_status']) || 'pending',
+        admin_notes: String(sd.admin_notes || ''),
+        approved_at: sd.approved_at ? String(sd.approved_at) : null,
+        created_at: String(sd.created_at || new Date().toISOString()),
+      };
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      handleFirestoreError(err, OperationType.GET, sellerPath);
+    }
+  }
+
+  const email = String(userData?.email || auth.currentUser.email || '').trim();
+  const isOwnerAdmin = email.toLowerCase() === 'aschenakitassew69@gmail.com';
+  const resolvedRole: MarketplaceUser['role'] = isOwnerAdmin
+    ? 'admin'
+    : userData?.role === 'seller' || sellerProfile
+      ? 'seller'
+      : 'buyer';
+  const rawTier = String(userData?.subscription_tier || 'free');
+  const subscriptionTier: MarketplaceUser['subscription_tier'] =
+    rawTier === 'professional' || rawTier === 'business' ? rawTier : 'free';
+  const rawVerif = String(userData?.verification_status || (isOwnerAdmin ? 'verified' : 'none'));
+  const verificationStatus: MarketplaceUser['verification_status'] =
+    rawVerif === 'pending' || rawVerif === 'verified' || rawVerif === 'rejected' ? rawVerif : 'none';
+
+  return {
+    id: Number(userData?.id) || Math.abs(uid.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) || 1,
+    name: String(userData?.name || auth.currentUser.displayName || email.split('@')[0] || 'FINDIT Member'),
+    email,
+    role: resolvedRole,
+    phone: String(userData?.phone || auth.currentUser.phoneNumber || ''),
+    city: String(userData?.city || 'Addis Ababa'),
+    country: String(userData?.country || 'Ethiopia'),
+    subscription_tier: subscriptionTier,
+    seller_verified: isOwnerAdmin || Boolean(userData?.seller_verified) || Boolean(sellerProfile?.application_status === 'approved'),
+    verification_status: verificationStatus,
+    suspended: Boolean(userData?.suspended),
+    referral_code: String(userData?.referral_code || ''),
+    created_at: String(userData?.created_at || new Date().toISOString()),
+    seller_profile: sellerProfile,
+  };
+}
+
+/**
+ * Fetch orders belonging to the currently signed-in Firebase buyer from Firestore.
+ */
+export async function getCloudOrdersForCurrentUser(): Promise<Order[]> {
+  if (!auth.currentUser) return [];
+  const uid = auth.currentUser.uid;
+  try {
+    const q = query(collection(db, ORDERS_COLLECTION), where('buyer_uid', '==', uid), limit(50));
+    const snap = await getDocs(q);
+    const results: Order[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      results.push({
+        id: Number(d.id) || results.length + 1,
+        order_number: String(d.order_number || docSnap.id),
+        buyer_id: null,
+        buyer_name: String(d.buyer_name || ''),
+        buyer_phone: String(d.buyer_phone || ''),
+        buyer_email: String(d.buyer_email || ''),
+        delivery_city: String(d.delivery_city || ''),
+        delivery_country: String(d.delivery_country || 'Ethiopia'),
+        delivery_address: String(d.delivery_address || ''),
+        shipping_method: String(d.shipping_method || 'Standard Local Courier'),
+        shipping_fee_etb: Number(d.shipping_fee_etb) || 0,
+        tax_etb: Number(d.tax_etb) || 0,
+        discount_etb: Number(d.discount_etb) || 0,
+        promo_code: String(d.promo_code || ''),
+        subtotal_etb: Number(d.subtotal_etb) || Number(d.total_etb) || 0,
+        total_etb: Number(d.total_etb) || 0,
+        currency: 'ETB',
+        payment_method: String(d.payment_method || 'cod'),
+        payment_reference: String(d.payment_reference || ''),
+        payment_status: String(d.payment_status || 'pending_verification'),
+        order_status: String(d.order_status || 'placed'),
+        escrow_status: (d.settlement_status as Order['escrow_status']) || 'held',
+        created_at: String(d.created_at || new Date().toISOString()),
+        items: Array.isArray(d.items)
+          ? d.items.map((it: Record<string, unknown>, idx: number) => ({
+              id: idx + 1,
+              order_id: results.length + 1,
+              product_id: Number(it.product_id) || idx + 1,
+              product_title: String(it.product_title || 'Item'),
+              quantity: Number(it.quantity) || 1,
+              unit_price_etb: Number(it.unit_price_etb) || 0,
+              is_digital: Boolean(it.is_digital),
+              digital_delivery_note: '',
+              seller_id: it.seller_id ? Number(it.seller_id) || null : null,
+            }))
+          : [],
+      });
+    });
+    results.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return results;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      handleFirestoreError(err, OperationType.LIST, ORDERS_COLLECTION);
+    }
+    return [];
   }
 }
 

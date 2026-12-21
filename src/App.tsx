@@ -119,9 +119,11 @@ import {
   trackFirstPartyAndGa4Event,
   type ConsentLevel,
 } from './lib/analytics';
-import { testConnection } from './lib/firebase';
+import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
+import { auth, testConnection } from './lib/firebase';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { applyDynamicSeo } from './lib/seo';
+import { getCloudUserAndSellerProfile } from './services/firestoreMarketplace';
 import {
   fetchSupabaseListings,
   getCurrentSupabaseSessionAndProfile,
@@ -532,9 +534,19 @@ export default function App() {
     adminClaimed: false,
   });
 
-  // Session state held in React memory (never persisted in localStorage)
+  // Session state held in React memory & sessionStorage (never persisted in localStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [user, setUser] = useState<MarketplaceUser | null>(null);
+
+  const handleAuthSessionSuccess = useCallback((token: string, nextUser: MarketplaceUser) => {
+    setAuthToken(token);
+    setUser(nextUser);
+    try {
+      sessionStorage.setItem('ethiofindit_auth_token_v1', token);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // Catalog & filters
   const [categories, setCategories] = useState<Category[]>([]);
@@ -584,6 +596,7 @@ export default function App() {
   const [selectedDiscovery, setSelectedDiscovery] = useState<DiscoveryItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [authRecoveryMode, setAuthRecoveryMode] = useState(false);
   const [postListingOpen, setPostListingOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiOpportunityOpen, setAiOpportunityOpen] = useState(false);
@@ -906,35 +919,103 @@ export default function App() {
     testConnection().catch(() => {});
   }, []);
 
-  // Restore & subscribe to real Supabase Auth session (works standalone on Vercel)
+  // Restore & subscribe to active Auth session (Supabase, Express /api/auth/me, or Firebase)
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
     let mounted = true;
-    getCurrentSupabaseSessionAndProfile()
-      .then((res) => {
-        if (!mounted || !res) return;
-        setAuthToken(res.token);
-        setUser(res.user);
-      })
-      .catch(() => {});
+    if (isSupabaseConfigured && supabase) {
+      getCurrentSupabaseSessionAndProfile()
+        .then((res) => {
+          if (!mounted || !res) return;
+          setAuthToken(res.token);
+          setUser(res.user);
+        })
+        .catch(() => {});
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') {
-        setAuthToken(null);
-        setUser(null);
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        getCurrentSupabaseSessionAndProfile()
-          .then((res) => {
-            if (!mounted || !res) return;
-            setAuthToken(res.token);
-            setUser(res.user);
-          })
-          .catch(() => {});
+      const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_OUT') {
+          setAuthToken(null);
+          setUser(null);
+          setAuthRecoveryMode(false);
+        } else if (event === 'PASSWORD_RECOVERY') {
+          setAuthRecoveryMode(true);
+          setAuthOpen(true);
+          getCurrentSupabaseSessionAndProfile()
+            .then((res) => {
+              if (!mounted || !res) return;
+              setAuthToken(res.token);
+              setUser(res.user);
+            })
+            .catch(() => {});
+        } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+          getCurrentSupabaseSessionAndProfile()
+            .then((res) => {
+              if (!mounted || !res) return;
+              setAuthToken(res.token);
+              setUser(res.user);
+            })
+            .catch(() => {});
+        }
+      });
+      return () => {
+        mounted = false;
+        sub.subscription.unsubscribe();
+      };
+    }
+
+    // Restore Express session token from sessionStorage if available
+    let storedToken = '';
+    try {
+      storedToken = sessionStorage.getItem('ethiofindit_auth_token_v1') || '';
+    } catch {
+      // ignore
+    }
+
+    if (storedToken) {
+      fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${storedToken}` },
+      })
+        .then(async (res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (mounted && res.ok && ct.includes('application/json')) {
+            const data = await res.json();
+            if (data.user) {
+              setAuthToken(storedToken);
+              setUser(data.user);
+              return;
+            }
+          }
+          try {
+            sessionStorage.removeItem('ethiofindit_auth_token_v1');
+          } catch {
+            // ignore
+          }
+        })
+        .catch(() => {});
+    }
+
+    const unsubFb = onAuthStateChanged(auth, async (fbUser) => {
+      if (!mounted || !fbUser) return;
+      try {
+        const hasExpressSession = Boolean(sessionStorage.getItem('ethiofindit_auth_token_v1'));
+        if (hasExpressSession) return;
+      } catch {
+        // ignore
+      }
+      try {
+        const idToken = await fbUser.getIdToken();
+        const profile = await getCloudUserAndSellerProfile(fbUser.uid).catch(() => null);
+        if (mounted && profile) {
+          setAuthToken(idToken);
+          setUser(profile);
+        }
+      } catch {
+        // ignore
       }
     });
+
     return () => {
       mounted = false;
-      sub.subscription.unsubscribe();
+      unsubFb();
     };
   }, []);
 
@@ -1492,6 +1573,18 @@ export default function App() {
   async function handleLogout() {
     if (isSupabaseConfigured) {
       await signOutSupabase().catch(() => {});
+    }
+    await firebaseSignOut(auth).catch(() => {});
+    if (authToken && !isSupabaseConfigured) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => {});
+    }
+    try {
+      sessionStorage.removeItem('ethiofindit_auth_token_v1');
+    } catch {
+      // ignore
     }
     setAuthToken(null);
     setUser(null);
@@ -2083,10 +2176,7 @@ export default function App() {
             currency={currency}
             rates={rates}
             smsOtpConfigured={gatewayStatus.smsOtpConfigured}
-            onAuthSuccess={(token, u) => {
-              setAuthToken(token);
-              setUser(u);
-            }}
+            onAuthSuccess={handleAuthSessionSuccess}
             onOpenAuth={() => setAuthOpen(true)}
             onOpenChat={() => handleOpenProductChat()}
             onUserUpdated={setUser}
@@ -2144,10 +2234,7 @@ export default function App() {
             categories={liveCategories}
             currency={currency}
             rates={rates}
-            onAuthSuccess={(token, u) => {
-              setAuthToken(token);
-              setUser(u);
-            }}
+            onAuthSuccess={handleAuthSessionSuccess}
             onStatusRefresh={fetchStatus}
             onCatalogChanged={() => {
               fetchProducts();
@@ -2194,10 +2281,7 @@ export default function App() {
             gatewayStatus={gatewayStatus}
             currency={currency}
             rates={rates}
-            onAuthSuccess={(token, u) => {
-              setAuthToken(token);
-              setUser(u);
-            }}
+            onAuthSuccess={handleAuthSessionSuccess}
             onOpenAuth={() => setAuthOpen(true)}
             onBackToMarketplace={() => handleTabNavigate('marketplace')}
             onOpenGrowthCommand={() => handleTabNavigate('growth-command')}
@@ -3177,17 +3261,19 @@ export default function App() {
 
       <AuthModal
         open={authOpen}
-        onClose={() => setAuthOpen(false)}
+        onClose={() => {
+          setAuthOpen(false);
+          setAuthRecoveryMode(false);
+        }}
         user={user}
         authToken={authToken}
         currency={currency}
         rates={rates}
-        onAuthSuccess={(token, u) => {
-          setAuthToken(token);
-          setUser(u);
-        }}
+        onAuthSuccess={handleAuthSessionSuccess}
         onLogout={handleLogout}
         onNotify={notify}
+        recoveryMode={authRecoveryMode}
+        onRecoveryComplete={() => setAuthRecoveryMode(false)}
       />
 
       {/* Floating Selam AI Concierge Button across the website */}
@@ -3351,8 +3437,7 @@ export default function App() {
         onClose={() => setFastRegisterOpen(false)}
         initialRole="seller"
         onSuccess={(token, u) => {
-          setAuthToken(token);
-          setUser(u);
+          handleAuthSessionSuccess(token, u);
           notify(`Welcome, ${u.name}! Your account is active.`);
         }}
         onOpenPostAd={() => setPostListingOpen(true)}

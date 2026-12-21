@@ -20,9 +20,12 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { useState } from 'react';
+import { auth } from '../lib/firebase';
 import { ADMIN_PHONE_LOCAL, SUPPORT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
-import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { getCloudUserAndSellerProfile, saveCloudSellerApplication, saveCloudUser } from '../services/firestoreMarketplace';
 import { signInWithSupabase, signUpWithSupabase } from '../services/supabaseMarketplace';
 import type { MarketplaceUser } from '../types/marketplace';
 
@@ -98,47 +101,89 @@ export function FastRegisterModal({
       return;
     }
 
-    if (!isSupabaseConfigured) {
-      setError(getSupabaseConfigError());
-      return;
-    }
-
     setLoading(true);
     try {
       const cleanPhoneDigits = cleanPhone.replace(/\D/g, '');
       const syntheticEmail = `${role}_${cleanPhoneDigits}@ethiofindit.com`;
       const effectivePassword = password || 'findit2026';
+      const resolvedCategory =
+        role === 'exporter'
+          ? 'Wholesale & Export'
+          : role === 'promoter'
+            ? 'Affiliate & Promotion'
+            : 'Retail & Vehicles';
+      const accountRole: 'buyer' | 'seller' = role === 'promoter' ? 'buyer' : 'seller';
 
-      let authRes: { token: string; user: MarketplaceUser };
-      try {
-        const up = await signUpWithSupabase({
-          email: syntheticEmail,
-          password: effectivePassword,
-          fullName: fullName.trim(),
-          phone: cleanPhone,
-          operatingCity: city || 'Addis Ababa',
-          accountType: role === 'promoter' ? 'buyer' : 'seller',
-          businessName: businessName.trim() || fullName.trim(),
-          businessCategory:
-            role === 'exporter'
-              ? 'Wholesale & Export'
-              : role === 'promoter'
-                ? 'Affiliate & Promotion'
-                : 'Retail & Vehicles',
+      let authRes: { token: string; user: MarketplaceUser } | null = null;
+
+      if (isSupabaseConfigured) {
+        try {
+          const up = await signUpWithSupabase({
+            email: syntheticEmail,
+            password: effectivePassword,
+            fullName: fullName.trim(),
+            phone: cleanPhone,
+            operatingCity: city || 'Addis Ababa',
+            accountType: accountRole,
+            businessName: businessName.trim() || fullName.trim(),
+            businessCategory: resolvedCategory,
+          });
+          if (up.needsEmailConfirmation) {
+            setError('Account registered! Verify the email link sent to your inbox or disable Confirm Email in Supabase Auth settings for instant onboarding.');
+            return;
+          }
+          authRes = { token: up.token, user: up.user };
+        } catch (signUpErr) {
+          const msg = signUpErr instanceof Error ? signUpErr.message : '';
+          if (msg.toLowerCase().includes('already exists')) {
+            authRes = await signInWithSupabase(syntheticEmail, effectivePassword);
+          } else {
+            throw signUpErr;
+          }
+        }
+      } else {
+        const regRes = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: fullName.trim(),
+            email: syntheticEmail,
+            password: effectivePassword,
+            role: accountRole,
+            phone: cleanPhone,
+            city: city || 'Addis Ababa',
+            country: 'Ethiopia',
+            businessName: businessName.trim() || fullName.trim(),
+            businessCategory: resolvedCategory,
+          }),
         });
-        if (up.needsEmailConfirmation) {
-          setError('Account registered! Verify the email link sent to your inbox or disable Confirm Email in Supabase Auth settings for instant onboarding.');
+        const regCt = regRes.headers.get('content-type') || '';
+        if (regCt.includes('application/json')) {
+          if (regRes.status === 409) {
+            const loginRes = await fetch('/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: syntheticEmail, password: effectivePassword }),
+            });
+            const loginData = await loginRes.json();
+            if (!loginRes.ok) {
+              throw new Error(loginData.error || 'An account with this phone already exists. Sign in from the Sign In portal.');
+            }
+            authRes = { token: loginData.token, user: loginData.user };
+          } else {
+            const regData = await regRes.json();
+            if (!regRes.ok) {
+              throw new Error(regData.error || 'Unable to register partner account.');
+            }
+            authRes = { token: regData.token, user: regData.user };
+          }
+        } else {
+          setError('For instant cloud registration on this static host, click "Continue with Google" below.');
           return;
         }
-        authRes = { token: up.token, user: up.user };
-      } catch (signUpErr) {
-        const msg = signUpErr instanceof Error ? signUpErr.message : '';
-        if (msg.toLowerCase().includes('already exists')) {
-          authRes = await signInWithSupabase(syntheticEmail, effectivePassword);
-        } else {
-          throw signUpErr;
-        }
       }
+
+      if (!authRes) return;
 
       const randSuffix = Math.floor(1000 + Math.random() * 9000);
       const generatedId = role === 'promoter' ? `FE-PRO-2026-${randSuffix}` : `FE-SLR-2026-${randSuffix}`;
@@ -156,6 +201,109 @@ export function FastRegisterModal({
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to activate account. Please check your details.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogleQuickJoin() {
+    setError('');
+    setLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      const idToken = await cred.user.getIdToken();
+
+      let authRes: { token: string; user: MarketplaceUser } | null = null;
+      try {
+        const res = await fetch('/api/auth/firebase', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json') && res.ok) {
+          const data = await res.json();
+          authRes = { token: data.token, user: data.user };
+        }
+      } catch {
+        // fallback to Firestore directly
+      }
+
+      if (!authRes) {
+        const displayName = fullName.trim() || cred.user.displayName || cred.user.email?.split('@')[0] || 'FINDIT Partner';
+        const resolvedCategory =
+          role === 'exporter'
+            ? 'Wholesale & Export'
+            : role === 'promoter'
+              ? 'Affiliate & Promotion'
+              : 'Retail & Vehicles';
+
+        await saveCloudUser({
+          name: displayName,
+          email: cred.user.email || '',
+          phone: phone.trim(),
+          city: city || 'Addis Ababa',
+          country: 'Ethiopia',
+        }).catch(() => {});
+
+        if (role !== 'promoter') {
+          await saveCloudSellerApplication({
+            userId: cred.user.uid,
+            fullName: displayName,
+            businessName: businessName.trim() || displayName,
+            phone: phone.trim(),
+            email: cred.user.email || '',
+            city: city || 'Addis Ababa',
+            address: city || 'Addis Ababa',
+            businessCategory: resolvedCategory,
+            sellerDescription: `Fast-registered ${role} storefront on FINDIT ETHIO.`,
+          }).catch(() => {});
+        }
+
+        const cloudUser: MarketplaceUser = (await getCloudUserAndSellerProfile(cred.user.uid).catch(() => null)) || {
+          id: Math.floor(Date.now() / 1000),
+          name: displayName,
+          email: cred.user.email || '',
+          role: role === 'promoter' ? 'buyer' : 'seller',
+          phone: phone.trim(),
+          city: city || 'Addis Ababa',
+          country: 'Ethiopia',
+          subscription_tier: 'free',
+          seller_verified: false,
+          verification_status: role === 'promoter' ? 'none' : 'pending',
+          suspended: false,
+          referral_code: '',
+          created_at: new Date().toISOString(),
+        };
+        authRes = { token: idToken, user: cloudUser };
+      }
+
+      if (!authRes) return;
+      const finalAuth = authRes;
+
+      const randSuffix = Math.floor(1000 + Math.random() * 9000);
+      const generatedId = role === 'promoter' ? `FE-PRO-2026-${randSuffix}` : `FE-SLR-2026-${randSuffix}`;
+      const promoLink = `${CANONICAL_SITE_URL}/?ref=${generatedId}`;
+
+      setActivatedProfile({
+        user: finalAuth.user,
+        token: finalAuth.token,
+        generatedId,
+        promoLink,
+      });
+
+      onSuccess(finalAuth.token, finalAuth.user);
+      onNotify?.(`Welcome to FINDIT ETHIO, ${finalAuth.user.name}! Partner ID activated.`);
+      setStep(3);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('unauthorized-domain')) {
+        setError('Google sign-in requires adding this domain to Firebase Authorized Domains. Use the phone onboarding form or Express server.');
+      } else {
+        setError(msg || 'Google activation cancelled.');
+      }
     } finally {
       setLoading(false);
     }
@@ -446,6 +594,16 @@ export function FastRegisterModal({
                 )}
               </button>
             </div>
+
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleGoogleQuickJoin()}
+              className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-[#0C120F] border border-[#DDD5C4] dark:border-[#24342C] text-xs font-semibold text-[#161A18] dark:text-[#FAF8F3] flex items-center justify-center gap-2 hover:bg-[#FAF8F3] dark:hover:bg-[#19231E] disabled:opacity-50 transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#0F291E] dark:text-[#E2BC5B]" />
+              <span>Or Continue with Google</span>
+            </button>
           </form>
         )}
 
