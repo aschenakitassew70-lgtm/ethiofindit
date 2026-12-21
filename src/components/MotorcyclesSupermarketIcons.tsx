@@ -80,6 +80,8 @@ interface MotorcyclesHomepagePromoCardProps {
   onOpenSupermarket: () => void;
   onOpenInventoryManager: () => void;
   onOpenMotorExchange: () => void;
+  onOpenPartsUniverse?: () => void;
+  onOpenJijiScout?: () => void;
 }
 
 export function MotorcyclesHomepagePromoCard({
@@ -87,6 +89,8 @@ export function MotorcyclesHomepagePromoCard({
   onOpenSupermarket,
   onOpenInventoryManager,
   onOpenMotorExchange,
+  onOpenPartsUniverse,
+  onOpenJijiScout,
 }: MotorcyclesHomepagePromoCardProps) {
   const isAm = language === 'am';
   const [counts, setCounts] = useState<{
@@ -218,6 +222,28 @@ export function MotorcyclesHomepagePromoCard({
                 <Bot className="w-4 h-4 text-teal-300" />
                 <span>CHATGPT INVENTORY AGENT</span>
               </button>
+
+              {onOpenPartsUniverse && (
+                <button
+                  type="button"
+                  onClick={onOpenPartsUniverse}
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#C5A059] hover:bg-[#DFC48C] text-[#0B100D] text-xs font-bold transition-all cursor-pointer"
+                >
+                  <Cog className="w-4 h-4" />
+                  <span>{isAm ? 'ሞተር መለዋወጫ ዩኒቨርስ (12 ክፍሎች)' : 'Motor Parts Universe'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {onOpenJijiScout && (
+                <button
+                  type="button"
+                  onClick={onOpenJijiScout}
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#101713] hover:bg-[#18251E] border border-[#6FB5AC]/45 text-[#6FB5AC] text-xs font-bold transition-all cursor-pointer"
+                >
+                  <span>{isAm ? 'የሞተርሳይክል ስካውት (30 ቀን)' : 'Live Motorcycle Scout'}</span>
+                </button>
+              )}
             </div>
           </div>
 

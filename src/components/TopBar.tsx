@@ -38,6 +38,8 @@ export type ActiveTab =
   | 'categories'
   | 'motor-exchange'
   | 'arba-minch-parts'
+  | 'motor-parts-universe'
+  | 'jiji-scout'
   | 'motorcycles-spare-parts'
   | 'inventory-manager'
   | 'money-engine'

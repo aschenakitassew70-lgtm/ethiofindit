@@ -133,6 +133,8 @@ interface CatalogSectionProps {
   onOpenMotorcyclesSupermarket?: () => void;
   onOpenInventoryManager?: () => void;
   onOpenMotorExchange?: () => void;
+  onOpenPartsUniverse?: () => void;
+  onOpenJijiScout?: () => void;
   onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
   onOpenMoneyEngine?: (initialTab?: 'mission' | 'revenue') => void;
   onOpenPaidTasks?: (initialTab?: 'platforms' | 'tasks' | 'upload' | 'admin') => void;
@@ -212,6 +214,8 @@ export function CatalogSection({
   onOpenMotorcyclesSupermarket,
   onOpenInventoryManager,
   onOpenMotorExchange,
+  onOpenPartsUniverse,
+  onOpenJijiScout,
   onOpenArbaMinchParts,
   onOpenMoneyEngine,
   onOpenPaidTasks,
@@ -595,6 +599,8 @@ export function CatalogSection({
           onOpenSupermarket={onOpenMotorcyclesSupermarket}
           onOpenInventoryManager={onOpenInventoryManager}
           onOpenMotorExchange={onOpenMotorExchange}
+          onOpenPartsUniverse={onOpenPartsUniverse}
+          onOpenJijiScout={onOpenJijiScout}
         />
       )}
 
@@ -2384,6 +2390,8 @@ export function CategoriesDirectoryView({
   onOpenMotorcyclesSupermarket,
   onOpenInventoryManager,
   onOpenMotorExchange,
+  onOpenPartsUniverse,
+  onOpenJijiScout,
   onOpenArbaMinchParts,
   onOpenMoneyEngine,
   onOpenPaidTasks,
@@ -2394,6 +2402,8 @@ export function CategoriesDirectoryView({
   onOpenMotorcyclesSupermarket?: () => void;
   onOpenInventoryManager?: () => void;
   onOpenMotorExchange?: () => void;
+  onOpenPartsUniverse?: () => void;
+  onOpenJijiScout?: () => void;
   onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
   onOpenMoneyEngine?: (initialTab?: 'mission' | 'revenue') => void;
   onOpenPaidTasks?: (initialTab?: 'platforms' | 'tasks' | 'upload' | 'admin') => void;
@@ -2425,6 +2435,8 @@ export function CategoriesDirectoryView({
           onOpenSupermarket={onOpenMotorcyclesSupermarket}
           onOpenInventoryManager={onOpenInventoryManager}
           onOpenMotorExchange={onOpenMotorExchange}
+          onOpenPartsUniverse={onOpenPartsUniverse}
+          onOpenJijiScout={onOpenJijiScout}
         />
       )}
 

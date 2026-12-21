@@ -161,6 +161,11 @@ import { startArbaMinchPartsScheduler } from './src/server/arbaMinchPartsEngine.
 import { registerMoneyEngine2070Routes } from './src/server/moneyEngine2070Routes.ts';
 import { startMoneyEngine2070Scheduler } from './src/server/moneyEngine2070.ts';
 import { registerPaidTasksRoutes } from './src/server/paidTasksRoutes.ts';
+import { registerJijiMotorcycleScoutRoutes } from './src/server/jijiMotorcycleScoutEngine.ts';
+import {
+  registerMotorPartsUniverseRoutes,
+  startMotorPartsUniverseScheduler,
+} from './src/server/motorPartsUniverseEngine.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -11259,6 +11264,18 @@ registerMoneyEngine2070Routes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// JIJI MOTORCYCLE LIVE DISCOVERY, INVENTORY & PUBLISHING ENGINE (/motorcycles-scout)
+registerJijiMotorcycleScoutRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT MOTOR PARTS UNIVERSE (/motor-parts-universe)
+registerMotorPartsUniverseRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // FINDIT PAID TASKS & JOBS HUB (/paid-tasks)
 registerPaidTasksRoutes(app, {
   attachUser: attachUser as express.RequestHandler,
@@ -12754,6 +12771,7 @@ async function startServer() {
   startChatGptInventoryScheduler();
   startArbaMinchPartsScheduler();
   startMoneyEngine2070Scheduler();
+  startMotorPartsUniverseScheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

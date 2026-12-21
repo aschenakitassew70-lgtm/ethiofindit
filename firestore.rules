@@ -2711,5 +2711,107 @@ service cloud.firestore {
       allow create, update: if isValidId(settingKey) && isAdmin() && isValidMoneySetting(incoming()) && incoming().setting_key == settingKey;
       allow delete: if isValidId(settingKey) && isAdmin();
     }
+
+    // JIJI MOTORCYCLE LIVE DISCOVERY COLLECTIONS (6 new, completing 11 motorcycle_*)
+    function oStr(d, k, m) { return !(k in d) || (d[k] is string && d[k].size() <= m); }
+    function oNum(d, k, lo, hi) { return !(k in d) || (d[k] is number && d[k] >= lo && d[k] <= hi); }
+    function rStr(d, k, lo, hi) { return d[k] is string && d[k].size() >= lo && d[k].size() <= hi; }
+
+    function isValidMotorcycleImage(d) {
+      return d.keys().hasAll(['image_uid', 'listing_uid', 'source_key', 'permission_status', 'verified_at']) &&
+        d.keys().hasOnly(['image_uid', 'listing_uid', 'source_key', 'image_url', 'attribution_text', 'original_listing_url', 'sha256_hash', 'permission_status', 'is_primary', 'sort_order', 'verified_at']) &&
+        isValidId(d.image_uid) && rStr(d, 'listing_uid', 3, 96) && rStr(d, 'source_key', 2, 64) &&
+        oStr(d, 'image_url', 600) && oStr(d, 'attribution_text', 240) && oStr(d, 'original_listing_url', 500) && oStr(d, 'sha256_hash', 128) &&
+        d.permission_status in ['authorized', 'attributed_preview_only', 'pending_permission', 'rejected'] &&
+        (!('is_primary' in d) || d.is_primary is bool) && oNum(d, 'sort_order', 0, 100) && rStr(d, 'verified_at', 0, 64);
+    }
+
+    function isValidMotorcycleDuplicate(d) {
+      return d.keys().hasAll(['duplicate_uid', 'canonical_listing_uid', 'match_reason', 'detected_at']) &&
+        d.keys().hasOnly(['duplicate_uid', 'canonical_listing_uid', 'external_listing_id', 'original_url', 'source_key', 'match_reason', 'similarity_score', 'is_repost', 'detected_at']) &&
+        isValidId(d.duplicate_uid) && rStr(d, 'canonical_listing_uid', 3, 96) &&
+        oStr(d, 'external_listing_id', 128) && oStr(d, 'original_url', 500) && oStr(d, 'source_key', 64) &&
+        d.match_reason in ['listing_id', 'normalized_url', 'seller_model_match', 'image_hash', 'price_description_similarity', 'repost_retained'] &&
+        oNum(d, 'similarity_score', 0, 1) && (!('is_repost' in d) || d.is_repost is bool) && rStr(d, 'detected_at', 0, 64);
+    }
+
+    function isValidMotorcyclePermission(d) {
+      return d.keys().hasAll(['permission_uid', 'listing_uid', 'source_key', 'permission_scope', 'permission_status', 'requested_at']) &&
+        d.keys().hasOnly(['permission_uid', 'listing_uid', 'source_key', 'seller_display_name', 'original_listing_url', 'permission_scope', 'permission_status', 'notes', 'requested_at', 'resolved_at']) &&
+        isValidId(d.permission_uid) && rStr(d, 'listing_uid', 3, 96) && rStr(d, 'source_key', 2, 64) &&
+        oStr(d, 'seller_display_name', 140) && oStr(d, 'original_listing_url', 500) && oStr(d, 'notes', 500) && oStr(d, 'resolved_at', 64) &&
+        d.permission_scope in ['preview_link_only', 'text_only', 'photos_and_text', 'full_republish'] &&
+        d.permission_status in ['pending_permission', 'requested', 'granted', 'denied', 'revoked'] && rStr(d, 'requested_at', 0, 64);
+    }
+
+    function isValidMotorcycleInquiry(d) {
+      return d.keys().hasAll(['inquiry_uid', 'listing_uid', 'buyer_uid', 'buyer_name', 'channel', 'message', 'status', 'created_at']) &&
+        d.keys().hasOnly(['inquiry_uid', 'listing_uid', 'buyer_uid', 'buyer_name', 'buyer_city', 'channel', 'message', 'status', 'created_at']) &&
+        isValidId(d.inquiry_uid) && rStr(d, 'listing_uid', 3, 96) && rStr(d, 'buyer_uid', 1, 128) && rStr(d, 'buyer_name', 1, 120) &&
+        oStr(d, 'buyer_city', 80) && rStr(d, 'message', 2, 1000) && rStr(d, 'created_at', 0, 64) &&
+        d.channel in ['findit_inquiry', 'whatsapp_request', 'dealer_callback', 'commission_referral'] &&
+        d.status in ['new', 'contacted', 'qualified', 'closed'];
+    }
+
+    function isValidMotorcycleSyncLog(d) {
+      return d.keys().hasAll(['log_uid', 'source_key', 'run_type', 'status', 'summary', 'created_at']) &&
+        d.keys().hasOnly(['log_uid', 'source_key', 'run_type', 'status', 'http_status', 'discovered_count', 'imported_count', 'duplicates_count', 'summary', 'created_at']) &&
+        isValidId(d.log_uid) && rStr(d, 'source_key', 2, 64) && rStr(d, 'summary', 0, 500) && rStr(d, 'created_at', 0, 64) &&
+        d.run_type in ['scheduled_15m', 'manual_probe', 'authorized_import', 'permission_check', 'availability_check'] &&
+        d.status in ['ok', 'blocked_bot_challenge', 'partial', 'failed', 'skipped_backoff'] &&
+        oNum(d, 'http_status', 0, 599) && oNum(d, 'discovered_count', 0, 100000) && oNum(d, 'imported_count', 0, 100000) && oNum(d, 'duplicates_count', 0, 100000);
+    }
+
+    function isValidMotorcycleOpportunity(d) {
+      return d.keys().hasAll(['opp_uid', 'listing_uid', 'opportunity_type', 'title', 'asking_price_etb', 'visibility_status', 'detected_at']) &&
+        d.keys().hasOnly(['opp_uid', 'listing_uid', 'opportunity_type', 'title', 'city', 'asking_price_etb', 'comparable_median_etb', 'spread_etb', 'assumptions_note', 'visibility_status', 'detected_at']) &&
+        isValidId(d.opp_uid) && rStr(d, 'listing_uid', 3, 96) && rStr(d, 'title', 2, 180) && oStr(d, 'city', 80) && oStr(d, 'assumptions_note', 400) &&
+        d.opportunity_type in ['underpriced', 'high_demand_model', 'near_arba_minch', 'wholesale_lead', 'dealer_partner', 'spare_parts_cross_sell'] &&
+        d.asking_price_etb is number && d.asking_price_etb >= 0 && oNum(d, 'comparable_median_etb', 0, 100000000) &&
+        (!('spread_etb' in d) || d.spread_etb is number) && d.visibility_status in ['published', 'review_queue', 'archived'] && rStr(d, 'detected_at', 0, 64);
+    }
+
+    match /motorcycle_images/{imageUid} {
+      allow get: if isValidId(imageUid) && (existing().permission_status in ['authorized', 'attributed_preview_only'] || isAdmin());
+      allow list: if resource.data.permission_status in ['authorized', 'attributed_preview_only'] || isAdmin();
+      allow create, update: if isValidId(imageUid) && isAdmin() && isValidMotorcycleImage(incoming()) && incoming().image_uid == imageUid;
+      allow delete: if isValidId(imageUid) && isAdmin();
+    }
+
+    match /motorcycle_duplicates/{duplicateUid} {
+      allow get: if isValidId(duplicateUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(duplicateUid) && isAdmin() && isValidMotorcycleDuplicate(incoming()) && incoming().duplicate_uid == duplicateUid;
+      allow delete: if isValidId(duplicateUid) && isAdmin();
+    }
+
+    match /motorcycle_permissions/{permissionUid} {
+      allow get: if isValidId(permissionUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(permissionUid) && isAdmin() && isValidMotorcyclePermission(incoming()) && incoming().permission_uid == permissionUid;
+      allow delete: if isValidId(permissionUid) && isAdmin();
+    }
+
+    match /motorcycle_inquiries/{inquiryUid} {
+      allow get: if isValidId(inquiryUid) && isVerifiedUser() && (existing().buyer_uid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.buyer_uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(inquiryUid) && isVerifiedUser() && isValidMotorcycleInquiry(incoming()) && incoming().inquiry_uid == inquiryUid && incoming().buyer_uid == request.auth.uid && incoming().status == 'new';
+      allow update: if isValidId(inquiryUid) && isAdmin() && isValidMotorcycleInquiry(incoming()) && incoming().inquiry_uid == inquiryUid && incoming().buyer_uid == existing().buyer_uid;
+      allow delete: if isValidId(inquiryUid) && isAdmin();
+    }
+
+    match /motorcycle_sync_logs/{logUid} {
+      allow get: if isValidId(logUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(logUid) && isAdmin() && isValidMotorcycleSyncLog(incoming()) && incoming().log_uid == logUid;
+      allow delete: if isValidId(logUid) && isAdmin();
+    }
+
+    match /motorcycle_opportunities/{oppUid} {
+      allow get: if isValidId(oppUid) && (existing().visibility_status == 'published' || isAdmin());
+      allow list: if resource.data.visibility_status == 'published' || isAdmin();
+      allow create, update: if isValidId(oppUid) && isAdmin() && isValidMotorcycleOpportunity(incoming()) && incoming().opp_uid == oppUid;
+      allow delete: if isValidId(oppUid) && isAdmin();
+    }
   }
 }

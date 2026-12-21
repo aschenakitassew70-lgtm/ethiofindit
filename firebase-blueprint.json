@@ -4483,6 +4483,114 @@
         "updated_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["setting_key", "setting_value", "updated_at"]
+    },
+    "MotorcycleImage": {
+      "title": "MotorcycleImage",
+      "description": "Listing photograph attribution and reuse-permission metadata linked to a specific motorcycle listing",
+      "type": "object",
+      "properties": {
+        "image_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "listing_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "source_key": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "image_url": { "type": "string", "maxLength": 600 },
+        "attribution_text": { "type": "string", "maxLength": 240 },
+        "original_listing_url": { "type": "string", "maxLength": 500 },
+        "sha256_hash": { "type": "string", "maxLength": 128 },
+        "permission_status": { "type": "string", "enum": ["authorized", "attributed_preview_only", "pending_permission", "rejected"] },
+        "is_primary": { "type": "boolean" },
+        "sort_order": { "type": "number" },
+        "verified_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["image_uid", "listing_uid", "source_key", "permission_status", "verified_at"]
+    },
+    "MotorcycleDuplicate": {
+      "title": "MotorcycleDuplicate",
+      "description": "Duplicate and repost detection record preventing duplicate motorcycle inventory entries (admin-only)",
+      "type": "object",
+      "properties": {
+        "duplicate_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "canonical_listing_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "external_listing_id": { "type": "string", "maxLength": 128 },
+        "original_url": { "type": "string", "maxLength": 500 },
+        "source_key": { "type": "string", "maxLength": 64 },
+        "match_reason": { "type": "string", "enum": ["listing_id", "normalized_url", "seller_model_match", "image_hash", "price_description_similarity", "repost_retained"] },
+        "similarity_score": { "type": "number" },
+        "is_repost": { "type": "boolean" },
+        "detected_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["duplicate_uid", "canonical_listing_uid", "match_reason", "detected_at"]
+    },
+    "MotorcyclePermission": {
+      "title": "MotorcyclePermission",
+      "description": "Seller authorization and copyright/image reuse permission record for external motorcycle ads (admin-only)",
+      "type": "object",
+      "properties": {
+        "permission_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "listing_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "source_key": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "seller_display_name": { "type": "string", "maxLength": 140 },
+        "original_listing_url": { "type": "string", "maxLength": 500 },
+        "permission_scope": { "type": "string", "enum": ["preview_link_only", "text_only", "photos_and_text", "full_republish"] },
+        "permission_status": { "type": "string", "enum": ["pending_permission", "requested", "granted", "denied", "revoked"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "requested_at": { "type": "string", "maxLength": 64 },
+        "resolved_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["permission_uid", "listing_uid", "source_key", "permission_scope", "permission_status", "requested_at"]
+    },
+    "MotorcycleInquiry": {
+      "title": "MotorcycleInquiry",
+      "description": "Buyer inquiry or dealer lead for a discovered motorcycle listing (PII isolated to owner & admin)",
+      "type": "object",
+      "properties": {
+        "inquiry_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "listing_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "buyer_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyer_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyer_city": { "type": "string", "maxLength": 80 },
+        "channel": { "type": "string", "enum": ["findit_inquiry", "whatsapp_request", "dealer_callback", "commission_referral"] },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["new", "contacted", "qualified", "closed"] },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["inquiry_uid", "listing_uid", "buyer_uid", "buyer_name", "channel", "message", "status", "created_at"]
+    },
+    "MotorcycleSyncLog": {
+      "title": "MotorcycleSyncLog",
+      "description": "Execution telemetry for Jiji Live Motorcycle Scout discovery jobs and access checks (admin-only)",
+      "type": "object",
+      "properties": {
+        "log_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "source_key": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "run_type": { "type": "string", "enum": ["scheduled_15m", "manual_probe", "authorized_import", "permission_check", "availability_check"] },
+        "status": { "type": "string", "enum": ["ok", "blocked_bot_challenge", "partial", "failed", "skipped_backoff"] },
+        "http_status": { "type": "number" },
+        "discovered_count": { "type": "number" },
+        "imported_count": { "type": "number" },
+        "duplicates_count": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 500 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["log_uid", "source_key", "run_type", "status", "summary", "created_at"]
+    },
+    "MotorcycleOpportunity": {
+      "title": "MotorcycleOpportunity",
+      "description": "Transparent motorcycle market opportunity record based on real asking prices and documented assumptions",
+      "type": "object",
+      "properties": {
+        "opp_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "listing_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "opportunity_type": { "type": "string", "enum": ["underpriced", "high_demand_model", "near_arba_minch", "wholesale_lead", "dealer_partner", "spare_parts_cross_sell"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "city": { "type": "string", "maxLength": 80 },
+        "asking_price_etb": { "type": "number" },
+        "comparable_median_etb": { "type": "number" },
+        "spread_etb": { "type": "number" },
+        "assumptions_note": { "type": "string", "maxLength": 400 },
+        "visibility_status": { "type": "string", "enum": ["published", "review_queue", "archived"] },
+        "detected_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["opp_uid", "listing_uid", "opportunity_type", "title", "asking_price_etb", "visibility_status", "detected_at"]
     }
   },
   "firestore": {
@@ -4917,6 +5025,30 @@
     "/money_settings/{setting_key}": {
       "schema": "MoneySetting",
       "description": "Admin-only FINDIT Money Engine 2070 owner settings"
+    },
+    "/motorcycle_images/{image_uid}": {
+      "schema": "MotorcycleImage",
+      "description": "Authorized or attributed-preview motorcycle listing photographs and permission records"
+    },
+    "/motorcycle_duplicates/{duplicate_uid}": {
+      "schema": "MotorcycleDuplicate",
+      "description": "Admin-only duplicate and repost detection history for motorcycle discovery"
+    },
+    "/motorcycle_permissions/{permission_uid}": {
+      "schema": "MotorcyclePermission",
+      "description": "Admin-only seller image/copy permission request records"
+    },
+    "/motorcycle_inquiries/{inquiry_uid}": {
+      "schema": "MotorcycleInquiry",
+      "description": "Buyer inquiries and dealer leads (PII isolated to owner and admin)"
+    },
+    "/motorcycle_sync_logs/{log_uid}": {
+      "schema": "MotorcycleSyncLog",
+      "description": "Admin-only 15-minute scout synchronization and access-protection logs"
+    },
+    "/motorcycle_opportunities/{opp_uid}": {
+      "schema": "MotorcycleOpportunity",
+      "description": "Transparent motorcycle market opportunities, Arba Minch matches, and spare-parts cross-sell insights"
     }
   }
 }
