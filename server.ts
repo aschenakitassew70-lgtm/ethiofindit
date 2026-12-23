@@ -171,6 +171,10 @@ import {
   startFindit2070AutonomousScheduler,
 } from './src/server/findit2070AutonomousEngine.ts';
 import { registerFinditCashflowFirstRoutes } from './src/server/finditCashflowFirstEngine.ts';
+import { registerFinditCorpRoutes, startFinditCorpEngineScheduler } from './src/server/finditCorpEngine.ts';
+import { registerFinditEmpireRoutes, startFinditEmpireScheduler } from './src/server/finditEmpireEngine.ts';
+import { registerFinditCivilizationRoutes, startFinditCivilizationScheduler } from './src/server/finditCivilizationEngine.ts';
+import { registerFinditInfinityRoutes, startFinditInfinityScheduler } from './src/server/finditInfinityEngine.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -497,7 +501,12 @@ function sanitizeImageUrl(url: string | undefined | null): string {
   if (!url) return '';
   const trimmed = url.trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/') || trimmed.startsWith('/uploads/')) return trimmed;
+  if (
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('/images/') ||
+    trimmed.startsWith('/uploads/')
+  ) return trimmed;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -11293,6 +11302,30 @@ registerFinditCashflowFirstRoutes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// FINDIT GLOBAL AI CORPORATION (/ai-corporation)
+registerFinditCorpRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT EMPIRE — SECOND INDEPENDENT CHILD PLATFORM (/findit-empire)
+registerFinditEmpireRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT CIVILIZATION — GLOBAL KNOWLEDGE & INNOVATION NETWORK (/findit-civilization)
+registerFinditCivilizationRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT ∞ — CHILD NO. 3: THE WORLD ENGINE (/findit-infinity)
+registerFinditInfinityRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // FINDIT PAID TASKS & JOBS HUB (/paid-tasks)
 registerPaidTasksRoutes(app, {
   attachUser: attachUser as express.RequestHandler,
@@ -11579,6 +11612,34 @@ const PUBLIC_ROUTE_SEO: Record<
     title: 'FINDIT REQUEST ANYTHING · AI Buyer Demand & Competitive Quotes | FINDIT ETHIO',
     description:
       "Can't find what you need? Let AI search verified suppliers, compare options, and receive competitive ETB/USD/EUR quotations with consent-protected buyer privacy.",
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'ai-corporation': {
+    title: 'FINDIT GLOBAL AI CORPORATION · Executive Workforce & Revenue Command | FINDIT ETHIO',
+    description:
+      'Self-operating AI commercial enterprise led by 10 C-Suite AI executives across 9 departments targeting global expansion, verified USD revenue, and marketplace operations.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'findit-empire': {
+    title: 'FINDIT EMPIRE · Global Business Creation, Ownership & Operations Network',
+    description:
+      'Second independent child platform inside FINDIT turning verified FINDIT 2070 opportunities into governed, measurable businesses across 12 operating departments.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'findit-civilization': {
+    title: 'FINDIT CIVILIZATION · Global Knowledge, Research & Invention Intelligence Network',
+    description:
+      'Independent child intelligence platform organizing verified research across 14 disciplines, 12 departments, invention blueprints, and open educational resources.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'findit-infinity': {
+    title: 'FINDIT ∞ · The World Engine (Child No. 3)',
+    description:
+      'Third independent child platform uniting the Living Global Economic Map, System Creation Factory, Ten Fundamental Powers, Collective Intelligence & Global Governance.',
     schemaType: 'WebApplication',
     image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
   },
@@ -12790,6 +12851,10 @@ async function startServer() {
   startMoneyEngine2070Scheduler();
   startMotorPartsUniverseScheduler();
   startFindit2070AutonomousScheduler();
+  startFinditCorpEngineScheduler();
+  startFinditEmpireScheduler();
+  startFinditCivilizationScheduler();
+  startFinditInfinityScheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

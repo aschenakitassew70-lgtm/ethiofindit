@@ -32,6 +32,29 @@ import { signUpWithSupabase } from '../services/supabaseMarketplace';
 import type { Category, MarketplaceUser } from '../types/marketplace';
 import type { PolicyTab } from './PolicyModal';
 
+function GoogleLogo() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
 interface SellerOnboardingPageProps {
   categories: Category[];
   smsOtpConfigured: boolean;
@@ -523,6 +546,26 @@ export function SellerOnboardingPage({
             </div>
           )}
 
+          <div className="p-4 rounded-xl bg-[#F7F7F4] dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-[#121A15] dark:text-[#F1F5F2]">
+                Instant Cloud Seller Setup
+              </p>
+              <p className="text-[11px] text-[#525D55] dark:text-[#A4B2A9]">
+                Register your merchant account in one click with Google, or fill the full application below.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleGoogleSellerSignUp()}
+              className="px-4 py-2.5 text-xs font-semibold bg-white dark:bg-[#141D18] border border-[#DCE0D5] dark:border-[#2A3A31] text-[#121A15] dark:text-[#F1F5F2] rounded-xl hover:bg-[#F2F3EE] dark:hover:bg-[#24322A] disabled:opacity-50 inline-flex items-center justify-center gap-2.5 shrink-0 shadow-xs"
+            >
+              <GoogleLogo />
+              <span>Continue with Google</span>
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1">
               <label className="font-medium text-[#424B45] dark:text-[#C5D0C9]">Owner Full Name *</label>
@@ -740,16 +783,6 @@ export function SellerOnboardingPage({
             >
               {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>{submitting ? 'Submitting Application...' : 'Submit Seller Application'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleGoogleSellerSignUp()}
-              className="w-full sm:w-auto px-5 py-3 text-xs font-semibold bg-white dark:bg-[#19241E] border border-[#DCE0D5] dark:border-[#2A3A31] text-[#121A15] dark:text-[#F1F5F2] rounded-lg hover:bg-[#F7F7F4] dark:hover:bg-[#24322A] disabled:opacity-50 inline-flex items-center justify-center gap-2"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#275A39] dark:text-[#D8FF3E]" />
-              <span>Continue with Google</span>
             </button>
           </div>
         </form>

@@ -1,7 +1,9 @@
 import {
   Activity,
   Banknote,
+  BookOpen,
   Briefcase,
+  Building2,
   ChevronDown,
   ChevronUp,
   Coins,
@@ -14,6 +16,7 @@ import {
   Menu,
   Moon,
   Motorbike,
+  Network,
   PackageCheck,
   Plus,
   Search,
@@ -42,7 +45,11 @@ export type ActiveTab =
   | 'motor-parts-universe'
   | 'jiji-scout'
   | 'findit-2070-engine'
+  | 'findit-empire'
+  | 'findit-civilization'
+  | 'findit-infinity'
   | 'cashflow-first'
+  | 'ai-corporation'
   | 'motorcycles-spare-parts'
   | 'inventory-manager'
   | 'money-engine'
@@ -274,6 +281,42 @@ export function TopBar({
       active: activeTab === 'findit-2070-engine',
       onClick: () => onTabChange('findit-2070-engine'),
       title: 'FINDIT 2070 Autonomous Global Opportunity & Revenue Engine',
+    },
+    {
+      id: 'findit-empire',
+      label: isAm ? 'FINDIT EMPIRE' : 'FINDIT EMPIRE',
+      icon: Layers,
+      accent: 'champagne',
+      active: activeTab === 'findit-empire',
+      onClick: () => onTabChange('findit-empire'),
+      title: 'FINDIT EMPIRE — Global Business Creation, Ownership & Operations Network',
+    },
+    {
+      id: 'findit-civilization',
+      label: 'CIVILIZATION',
+      icon: BookOpen,
+      accent: 'turquoise',
+      active: activeTab === 'findit-civilization',
+      onClick: () => onTabChange('findit-civilization'),
+      title: 'FINDIT CIVILIZATION — Global Knowledge & Innovation Network',
+    },
+    {
+      id: 'findit-infinity',
+      label: 'FINDIT ∞',
+      icon: Network,
+      accent: 'turquoise',
+      active: activeTab === 'findit-infinity',
+      onClick: () => onTabChange('findit-infinity'),
+      title: 'FINDIT ∞ — The World Engine (Child No. 3)',
+    },
+    {
+      id: 'ai-corporation',
+      label: isAm ? 'AI ኮርፖሬሽን' : 'AI Corporation',
+      icon: Building2,
+      accent: 'champagne',
+      active: activeTab === 'ai-corporation',
+      onClick: () => onTabChange('ai-corporation'),
+      title: 'FINDIT GLOBAL AI CORPORATION — 100+ AI Workforce & $1M USD Command',
     },
     {
       id: 'cashflow-first',

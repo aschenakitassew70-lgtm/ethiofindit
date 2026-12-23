@@ -1,7 +1,9 @@
 import {
   Bike,
+  BookOpen,
   Bot,
   Building,
+  Building2,
   Car,
   Laptop,
   ChevronLeft,
@@ -15,6 +17,7 @@ import {
   MessageSquare,
   Moon,
   Motorbike,
+  Network,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -367,6 +370,94 @@ export function SideBrowseDrawer({
                     >
                       <span>{isAm ? 'FINDIT ETHIO መነሻ' : 'FINDIT ETHIO Home'}</span>
                       <Home className="w-5 h-5 shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('ai-corporation'))}
+                      className={`w-full px-5 min-h-[54px] flex items-center justify-between text-sm bg-[#0E1520] hover:bg-[#152030] text-[#FAF8F3] transition-colors text-left border-b border-white/10 ${
+                        activeTab === 'ai-corporation' ? 'font-bold ring-1 ring-[#C59B38]' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Building2 className="w-5 h-5 text-[#E2BC5B] shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-bold text-[#FAF8F3]">
+                            FINDIT GLOBAL AI CORPORATION
+                          </span>
+                          <span className="block text-[10px] text-[#9FB0C4] truncate">
+                            {isAm ? '10 አመራሮች · 9 ክፍሎች · 100+ AI ሰራተኞች' : '10 Executives · 9 Depts · 100+ AI Workforce ($1M Goal)'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C59B38] text-[#0A1018] font-bold shrink-0">
+                        CORP
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('findit-empire'))}
+                      className={`w-full px-5 min-h-[54px] flex items-center justify-between text-sm bg-[#090B12] hover:bg-[#131724] text-[#FAF8F3] transition-colors text-left border-b border-[#F5B942]/25 ${
+                        activeTab === 'findit-empire' ? 'font-bold ring-1 ring-[#F5B942]' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Building className="w-5 h-5 text-[#F5B942] shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-bold text-[#F5B942]">
+                            FINDIT EMPIRE (CHILD #2)
+                          </span>
+                          <span className="block text-[10px] text-[#A2AFC2] truncate">
+                            {isAm ? '12 ክፍሎች · የቢዝነስ መፍጠሪያ እና አስተዳደር መረብ' : 'Venture Studio · 12 Depts · Business Ownership'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F5B942] text-[#090B12] font-bold shrink-0">
+                        EMPIRE
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('findit-civilization'))}
+                      className={`w-full px-5 min-h-[54px] flex items-center justify-between text-sm bg-[#081214] hover:bg-[#0D1B1E] text-[#FAF8F3] transition-colors text-left border-b border-teal-400/25 ${
+                        activeTab === 'findit-civilization' ? 'font-bold ring-1 ring-teal-400' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <BookOpen className="w-5 h-5 text-teal-400 shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-bold text-teal-300">
+                            FINDIT CIVILIZATION
+                          </span>
+                          <span className="block text-[10px] text-[#98B4B8] truncate">
+                            Global Knowledge · 12 Depts · Research &amp; Invention
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-teal-400 text-[#081214] font-bold shrink-0">
+                        CIV
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => act(() => onTabChange('findit-infinity'))}
+                      className={`w-full px-5 min-h-[54px] flex items-center justify-between text-sm bg-[#060A10] hover:bg-[#0D131D] text-[#FAF8F3] transition-colors text-left border-b border-sky-400/25 ${
+                        activeTab === 'findit-infinity' ? 'font-bold ring-1 ring-sky-400' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Network className="w-5 h-5 text-sky-400 shrink-0" />
+                        <span className="truncate">
+                          <span className="block font-bold text-sky-300">
+                            FINDIT ∞ (CHILD #3)
+                          </span>
+                          <span className="block text-[10px] text-[#9CB0C9] truncate">
+                            The World Engine · Economic Map &amp; System Factory
+                          </span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-400 text-[#060A10] font-bold shrink-0">
+                        ∞
+                      </span>
                     </button>
                     <button
                       type="button"

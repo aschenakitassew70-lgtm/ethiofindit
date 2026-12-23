@@ -65,6 +65,10 @@ import { JijiMotorcycleScoutPortal } from './components/JijiMotorcycleScoutPorta
 import { MotorPartsUniversePortal } from './components/MotorPartsUniversePortal';
 import { Findit2070AutonomousPortal } from './components/Findit2070AutonomousPortal';
 import { FinditCashflowFirstPortal } from './components/FinditCashflowFirstPortal';
+import { FinditAiCorporationPortal } from './components/FinditAiCorporationPortal';
+import { FinditEmpirePortal } from './components/FinditEmpirePortal';
+import { FinditCivilizationPortal } from './components/FinditCivilizationPortal';
+import { FinditInfinityPortal } from './components/FinditInfinityPortal';
 import { MoneyEngine2070Portal, type MoneyEngineTab } from './components/MoneyEngine2070Portal';
 import { PaidTasksPortal, type PaidTasksTab } from './components/PaidTasksPortal';
 import { CarsPortal } from './components/CarsPortal';
@@ -105,6 +109,7 @@ import {
   saveUserInterfacePreferences,
 } from './lib/interfacePersonalization';
 import type { InterfacePreferences } from './types/interfacePersonalization';
+import { CURATED_BEST_SELLERS } from './data/curatedBestSellers';
 import { GLOBAL_DIVISIONS_CATALOG } from './data/globalDivisions';
 import type { GlobalDivisionConfig, GlobalDivisionSlug } from './types/globalPlatform';
 import type { DiscoveryItem } from './types/discovery';
@@ -123,7 +128,11 @@ import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
 import { auth, testConnection } from './lib/firebase';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { applyDynamicSeo } from './lib/seo';
-import { getCloudUserAndSellerProfile } from './services/firestoreMarketplace';
+import {
+  getCloudUserAndSellerProfile,
+  saveCloudSellerApplication,
+  saveCloudUser,
+} from './services/firestoreMarketplace';
 import {
   fetchSupabaseListings,
   getCurrentSupabaseSessionAndProfile,
@@ -148,7 +157,11 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'motor-parts-universe',
   'jiji-scout',
   'findit-2070-engine',
+  'findit-empire',
+  'findit-civilization',
+  'findit-infinity',
   'cashflow-first',
+  'ai-corporation',
   'motorcycles-spare-parts',
   'inventory-manager',
   'money-engine',
@@ -225,6 +238,26 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: 'FINDIT Cashflow First · Personal Wealth Accelerator',
     description:
       'Shortest realistic paths from existing skills, no-inventory supplier connections, and pre-validated demand to actual collected revenue.',
+  },
+  'ai-corporation': {
+    title: 'FINDIT GLOBAL AI CORPORATION · Executive Workforce & Revenue Command',
+    description:
+      'Self-operating AI corporation led by 10 C-Suite AI executives across 9 departments targeting global sales, verified USD revenue, and marketplace growth.',
+  },
+  'findit-empire': {
+    title: 'FINDIT EMPIRE · Global Business Creation, Ownership & Operations Network',
+    description:
+      'Second child platform inside FINDIT turning verified FINDIT 2070 opportunities into governed, measurable businesses across 12 operating departments.',
+  },
+  'findit-civilization': {
+    title: 'FINDIT CIVILIZATION · Global Knowledge, Research & Invention Network',
+    description:
+      'Knowledge and innovation intelligence child platform spanning 12 departments, 14 research disciplines, invention lab, and open curriculum.',
+  },
+  'findit-infinity': {
+    title: 'FINDIT ∞ · The World Engine (Child No. 3)',
+    description:
+      'Third independent child platform uniting the Living Global Economic Map, System Creation Factory, Ten Fundamental Powers, and Global Governance.',
   },
   'money-engine': {
     title: 'FINDIT MONEY ENGINE 2070 · Discover Opportunities, Connect People & Generate Revenue',
@@ -376,7 +409,11 @@ function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   if (cleanSlug === 'motor-parts-universe' || cleanSlug.startsWith('motor-parts-universe/')) return 'motor-parts-universe';
   if (cleanSlug === 'motorcycles-scout' || cleanSlug === 'jiji-scout' || cleanSlug.startsWith('motorcycles-scout/')) return 'jiji-scout';
   if (cleanSlug === 'findit-2070-engine' || cleanSlug.startsWith('findit-2070-engine/')) return 'findit-2070-engine';
+  if (cleanSlug === 'findit-empire' || cleanSlug === 'empire' || cleanSlug.startsWith('findit-empire/')) return 'findit-empire';
+  if (cleanSlug === 'findit-civilization' || cleanSlug === 'civilization' || cleanSlug.startsWith('findit-civilization/')) return 'findit-civilization';
+  if (cleanSlug === 'findit-infinity' || cleanSlug === 'infinity' || cleanSlug === 'world-engine' || cleanSlug.startsWith('findit-infinity/')) return 'findit-infinity';
   if (cleanSlug === 'cashflow-first' || cleanSlug.startsWith('cashflow-first/')) return 'cashflow-first';
+  if (cleanSlug === 'ai-corporation' || cleanSlug === 'corp' || cleanSlug.startsWith('ai-corporation/')) return 'ai-corporation';
   if (cleanSlug === 'motor' || cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
   if (cleanSlug === 'motorcycles-spare-parts' || cleanSlug.startsWith('motorcycles-spare-parts/')) return 'motorcycles-spare-parts';
   if (cleanSlug === 'inventory-manager') return 'inventory-manager';
@@ -855,6 +892,7 @@ export default function App() {
         : [];
 
       let apiRows: Product[] = [];
+      let apiAvailable = false;
       try {
         const params = new URLSearchParams();
         if (searchQuery.trim()) params.set('q', searchQuery.trim());
@@ -871,12 +909,69 @@ export default function App() {
         if (res.ok && contentType.includes('application/json')) {
           const data = await res.json();
           apiRows = data.products || [];
+          apiAvailable = true;
         }
       } catch {
-        // Local server unavailable (e.g. static Vercel deployment) — rely on Supabase cloud rows
+        // Local server unavailable (e.g. static Vercel deployment) — rely on Supabase cloud rows & curated fallback
       }
 
-      const combined = sbRows.length > 0 ? [...sbRows, ...apiRows] : apiRows;
+      const curatedFallbackRows = !apiAvailable
+        ? CURATED_BEST_SELLERS.filter((item) => {
+            const q = searchQuery.trim().toLowerCase();
+            if (q) {
+              const haystack = [
+                item.title,
+                item.title_am,
+                item.brand,
+                item.model,
+                item.subcategory,
+                item.category_slug,
+                item.tag,
+                item.description,
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              if (!haystack.includes(q)) return false;
+            }
+            if (selectedCategory !== 'All') {
+              const allowed = selectedCategory
+                .split(',')
+                .map((s) => s.trim().toLowerCase())
+                .filter(Boolean);
+              if (!allowed.includes((item.category_slug || '').toLowerCase())) return false;
+            }
+            if (cityFilter !== 'All' && item.city.toLowerCase() !== cityFilter.toLowerCase()) {
+              return false;
+            }
+            if (conditionFilter !== 'All' && item.condition.toLowerCase() !== conditionFilter.toLowerCase()) {
+              return false;
+            }
+            const minP = Number(minPriceEtb);
+            if (minPriceEtb.trim() && Number.isFinite(minP) && minP > 0 && item.price_etb < minP) {
+              return false;
+            }
+            const maxP = Number(maxPriceEtb);
+            if (maxPriceEtb.trim() && Number.isFinite(maxP) && maxP > 0 && item.price_etb > maxP) {
+              return false;
+            }
+            if (verifiedOnly && !item.seller_verified) {
+              return false;
+            }
+            return true;
+          }).sort((a, b) => {
+            if (sortBy === 'price_asc') return a.price_etb - b.price_etb;
+            if (sortBy === 'price_desc') return b.price_etb - a.price_etb;
+            return b.id - a.id;
+          })
+        : [];
+
+      const combined =
+        sbRows.length > 0
+          ? [...sbRows, ...apiRows, ...curatedFallbackRows]
+          : apiRows.length > 0
+            ? apiRows
+            : curatedFallbackRows;
       const seenSlugs = new Set<string>();
       const deduped: Product[] = [];
       for (const item of combined) {
@@ -1003,6 +1098,46 @@ export default function App() {
       }
       try {
         const idToken = await fbUser.getIdToken();
+        if (fbUser.emailVerified) {
+          const pendingKey = `ethiofindit_fb_pending_profile_${fbUser.uid}`;
+          try {
+            const rawPending = localStorage.getItem(pendingKey);
+            if (rawPending) {
+              const pending = JSON.parse(rawPending) as {
+                name?: string;
+                phone?: string;
+                city?: string;
+                role?: 'buyer' | 'seller';
+                businessName?: string;
+                businessCategory?: string;
+              };
+              const fbEmail = (fbUser.email || '').trim().toLowerCase();
+              await saveCloudUser({
+                name: pending.name || fbUser.displayName || fbEmail.split('@')[0],
+                email: fbEmail,
+                phone: pending.phone || fbUser.phoneNumber || '',
+                city: pending.city || 'Addis Ababa',
+                country: 'Ethiopia',
+              }).catch(() => {});
+              if (pending.role === 'seller') {
+                await saveCloudSellerApplication({
+                  userId: fbUser.uid,
+                  fullName: pending.name || fbUser.displayName || fbEmail.split('@')[0],
+                  businessName: pending.businessName || pending.name || fbEmail.split('@')[0],
+                  phone: pending.phone || '',
+                  email: fbEmail,
+                  city: pending.city || 'Addis Ababa',
+                  address: pending.city || 'Addis Ababa',
+                  businessCategory: pending.businessCategory || 'Electronics & Gadgets',
+                  sellerDescription: 'Registered merchant storefront.',
+                }).catch(() => {});
+              }
+              localStorage.removeItem(pendingKey);
+            }
+          } catch {
+            // ignore
+          }
+        }
         const profile = await getCloudUserAndSellerProfile(fbUser.uid).catch(() => null);
         if (mounted && profile) {
           setAuthToken(idToken);
@@ -1434,8 +1569,16 @@ export default function App() {
                 ? '/motorcycles-scout'
               : nextTab === 'findit-2070-engine'
                 ? '/findit-2070-engine'
+              : nextTab === 'findit-empire'
+                ? '/findit-empire'
+              : nextTab === 'findit-civilization'
+                ? '/findit-civilization'
+              : nextTab === 'findit-infinity'
+                ? '/findit-infinity'
               : nextTab === 'cashflow-first'
                 ? '/cashflow-first'
+              : nextTab === 'ai-corporation'
+                ? '/ai-corporation'
               : nextTab === 'motorcycles-spare-parts'
                 ? '/motorcycles-spare-parts'
               : nextTab === 'inventory-manager'
@@ -1933,6 +2076,56 @@ export default function App() {
             authToken={authToken}
             onBack={() => handleTabNavigate('marketplace')}
             onOpenFindit2070={() => handleTabNavigate('findit-2070-engine')}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'ai-corporation' && (
+          <FinditAiCorporationPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBack={() => handleTabNavigate('marketplace')}
+            onOpenCashflowFirst={() => handleTabNavigate('cashflow-first')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'findit-empire' && (
+          <FinditEmpirePortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenFindit2070={() => handleTabNavigate('findit-2070-engine')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'findit-civilization' && (
+          <FinditCivilizationPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenInfinity={() => handleTabNavigate('findit-infinity')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'findit-infinity' && (
+          <FinditInfinityPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenFindit2070={() => handleTabNavigate('findit-2070-engine')}
+            onOpenEmpire={() => handleTabNavigate('findit-empire')}
+            onOpenCivilization={() => handleTabNavigate('findit-civilization')}
+            onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
           />
         )}
@@ -2889,6 +3082,18 @@ export default function App() {
                 </a>
                 <a href="/cashflow-first" onClick={(e) => { e.preventDefault(); handleTabNavigate('cashflow-first'); }} className="hover:text-[#6FB5AC] font-semibold text-[#A9D6D0]">
                   FINDIT Cashflow First (Personal Wealth Accelerator)
+                </a>
+                <a href="/ai-corporation" onClick={(e) => { e.preventDefault(); handleTabNavigate('ai-corporation'); }} className="hover:text-[#E2BC5B] font-semibold text-[#FAF8F3]">
+                  FINDIT GLOBAL AI CORPORATION (100+ Workforce)
+                </a>
+                <a href="/findit-empire" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-empire'); }} className="hover:text-[#F5B942] font-semibold text-[#F5B942]">
+                  FINDIT EMPIRE (Child #2 · 12 Venture Depts)
+                </a>
+                <a href="/findit-civilization" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-civilization'); }} className="hover:text-teal-300 font-semibold text-teal-300">
+                  FINDIT CIVILIZATION (12 Intelligence Depts)
+                </a>
+                <a href="/findit-infinity" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-infinity'); }} className="hover:text-sky-300 font-semibold text-sky-300">
+                  FINDIT ∞ · The World Engine (Child #3)
                 </a>
                 <a href="/motor-parts-universe" onClick={(e) => { e.preventDefault(); handleTabNavigate('motor-parts-universe'); }} className="hover:text-[#DFC48C] font-semibold text-[#C5A059]">
                   FINDIT Motor Parts Universe (12 Departments)
