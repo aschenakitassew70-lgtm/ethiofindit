@@ -69,6 +69,10 @@ import { FinditAiCorporationPortal } from './components/FinditAiCorporationPorta
 import { FinditEmpirePortal } from './components/FinditEmpirePortal';
 import { FinditCivilizationPortal } from './components/FinditCivilizationPortal';
 import { FinditInfinityPortal } from './components/FinditInfinityPortal';
+import { FinditAiWorldPortal } from './components/FinditAiWorldPortal';
+import { FinditVentureFoundryPortal } from './components/FinditVentureFoundryPortal';
+import { FinditPropertyGuardianPortal } from './components/FinditPropertyGuardianPortal';
+import { GlobalWealthEcosystemPortal } from './components/GlobalWealthEcosystemPortal';
 import { MoneyEngine2070Portal, type MoneyEngineTab } from './components/MoneyEngine2070Portal';
 import { PaidTasksPortal, type PaidTasksTab } from './components/PaidTasksPortal';
 import { CarsPortal } from './components/CarsPortal';
@@ -128,12 +132,15 @@ import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
 import { auth, testConnection } from './lib/firebase';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { applyDynamicSeo } from './lib/seo';
+import { isStaticApiOffline, safeFetchJson } from './lib/safeFetch';
+import { FINDIT_DEPARTMENTS } from './lib/catalogSchema';
 import {
   getCloudUserAndSellerProfile,
   saveCloudSellerApplication,
   saveCloudUser,
 } from './services/firestoreMarketplace';
 import {
+  fetchSupabaseCatalogCounts,
   fetchSupabaseListings,
   getCurrentSupabaseSessionAndProfile,
   signOutSupabase,
@@ -160,6 +167,10 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'findit-empire',
   'findit-civilization',
   'findit-infinity',
+  'findit-ai-world',
+  'findit-venture-foundry',
+  'property',
+  'wealth-ecosystem',
   'cashflow-first',
   'ai-corporation',
   'motorcycles-spare-parts',
@@ -258,6 +269,26 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: 'FINDIT ∞ · The World Engine (Child No. 3)',
     description:
       'Third independent child platform uniting the Living Global Economic Map, System Creation Factory, Ten Fundamental Powers, and Global Governance.',
+  },
+  'findit-ai-world': {
+    title: 'FINDIT AI WORLD · Wealth Creation & Intelligent Parenthood (Child No. 4)',
+    description:
+      'Fourth smart child inside FINDIT transforming verified marketplace demand into measurable revenue through Children A–J and owner-governed descendants.',
+  },
+  'findit-venture-foundry': {
+    title: 'FINDIT VENTURE FOUNDRY · Zero-Upfront Commercial Venture Builder (Child No. 5)',
+    description:
+      'Fifth smart child transforming verified market demand into consent-backed operational businesses, starting with zero-upfront motorcycle & spare-parts sourcing.',
+  },
+  property: {
+    title: 'PROPERTY & ASSETS · FINDIT Personal Wealth & Asset Empire (Child No. 6)',
+    description:
+      'Owner-protected 19-section global wealth management platform, zero-capital acquisition engine, Acquisition Fund, and permanent register.',
+  },
+  'wealth-ecosystem': {
+    title: "WEALTH 8–∞ · Owner's Command Center & Children 8 to Infinity | FINDIT",
+    description:
+      'Global Capital & Treasury, Trade, Infrastructure & Energy, IP Empire, Distribution, R&D, Enterprise Builder, Risk Protection, and Infinite Specialization Engine.',
   },
   'money-engine': {
     title: 'FINDIT MONEY ENGINE 2070 · Discover Opportunities, Connect People & Generate Revenue',
@@ -412,8 +443,36 @@ function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
   if (cleanSlug === 'findit-empire' || cleanSlug === 'empire' || cleanSlug.startsWith('findit-empire/')) return 'findit-empire';
   if (cleanSlug === 'findit-civilization' || cleanSlug === 'civilization' || cleanSlug.startsWith('findit-civilization/')) return 'findit-civilization';
   if (cleanSlug === 'findit-infinity' || cleanSlug === 'infinity' || cleanSlug === 'world-engine' || cleanSlug.startsWith('findit-infinity/')) return 'findit-infinity';
+  if (cleanSlug === 'findit-ai-world' || cleanSlug === 'ai-world' || cleanSlug.startsWith('findit-ai-world/')) return 'findit-ai-world';
+  if (cleanSlug === 'findit-venture-foundry' || cleanSlug === 'venture-foundry' || cleanSlug.startsWith('findit-venture-foundry/')) return 'findit-venture-foundry';
+  if (
+    cleanSlug === 'property' ||
+    cleanSlug === 'property-assets' ||
+    cleanSlug === 'findit-property-guardian' ||
+    cleanSlug === 'property-guardian' ||
+    cleanSlug.startsWith('property/') ||
+    cleanSlug.startsWith('property-assets/')
+  ) {
+    return 'property';
+  }
+  if (
+    cleanSlug === 'wealth-ecosystem' ||
+    cleanSlug === 'command-center' ||
+    cleanSlug === 'children-8-infinity' ||
+    cleanSlug.startsWith('wealth-ecosystem/')
+  ) {
+    return 'wealth-ecosystem';
+  }
   if (cleanSlug === 'cashflow-first' || cleanSlug.startsWith('cashflow-first/')) return 'cashflow-first';
-  if (cleanSlug === 'ai-corporation' || cleanSlug === 'corp' || cleanSlug.startsWith('ai-corporation/')) return 'ai-corporation';
+  if (
+    cleanSlug === 'ai-corporation' ||
+    cleanSlug === 'ai-cor' ||
+    cleanSlug === 'corp' ||
+    cleanSlug.startsWith('ai-corporation/') ||
+    cleanSlug.startsWith('ai-cor/')
+  ) {
+    return 'ai-corporation';
+  }
   if (cleanSlug === 'motor' || cleanSlug === 'motor-exchange' || cleanSlug.startsWith('motor-exchange/')) return 'motor-exchange';
   if (cleanSlug === 'motorcycles-spare-parts' || cleanSlug.startsWith('motorcycles-spare-parts/')) return 'motorcycles-spare-parts';
   if (cleanSlug === 'inventory-manager') return 'inventory-manager';
@@ -703,13 +762,20 @@ export default function App() {
   useEffect(() => {
     const localPrefs = loadUserInterfacePreferences(user?.id);
     setInterfacePrefs(localPrefs);
-    if (user?.id) {
-      fetch('/api/user/interface-preferences', {
+    if (user?.id && !isStaticApiOffline()) {
+      safeFetchJson<{
+        ok?: boolean;
+        preferences?: {
+          hiddenIconIds?: string[];
+          mode?: string;
+          customizedAt?: string | null;
+        };
+      }>('/api/user/interface-preferences', {
         headers: { 'x-user-id': String(user.id) },
       })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.ok && d.preferences && Array.isArray(d.preferences.hiddenIconIds)) {
+        .then((res) => {
+          const d = res.data;
+          if (res.ok && d?.ok && d.preferences && Array.isArray(d.preferences.hiddenIconIds)) {
             setInterfacePrefs({
               hiddenIconIds: d.preferences.hiddenIconIds,
               mode: d.preferences.mode === 'compact' ? 'compact' : 'expanded',
@@ -734,52 +800,71 @@ export default function App() {
   }, []);
 
   const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/status');
-      if (res.ok) {
-        const data = await res.json();
-        setGatewayStatus({
-          geminiConfigured: Boolean(data.geminiConfigured),
-          telebirrAutomated: Boolean(data.telebirrAutomated),
-          chapaAutomated: Boolean(data.chapaAutomated),
-          stripeAutomated: Boolean(data.stripeAutomated),
-          stripeWebhookConfigured: Boolean(data.stripeWebhookConfigured),
-          emailConfigured: Boolean(data.emailConfigured),
-          smsOtpConfigured: Boolean(data.smsOtpConfigured),
-          adminPasscodeEnvConfigured: Boolean(data.adminPasscodeEnvConfigured),
-          adminClaimed: Boolean(data.adminClaimed),
-        });
-        if (data.rates) setRates(data.rates);
-        initFirebaseAnalyticsIfAvailable(data.gaMeasurementId).catch(() => {});
-      }
-    } catch {
-      // ignore initial network hiccup
+    if (isStaticApiOffline()) return;
+    const res = await safeFetchJson<{
+      geminiConfigured?: boolean;
+      telebirrAutomated?: boolean;
+      chapaAutomated?: boolean;
+      stripeAutomated?: boolean;
+      stripeWebhookConfigured?: boolean;
+      emailConfigured?: boolean;
+      smsOtpConfigured?: boolean;
+      adminPasscodeEnvConfigured?: boolean;
+      adminClaimed?: boolean;
+      rates?: { USD: number; EUR: number };
+      gaMeasurementId?: string;
+    }>('/api/status');
+    if (res.ok && res.data) {
+      const data = res.data;
+      setGatewayStatus({
+        geminiConfigured: Boolean(data.geminiConfigured),
+        telebirrAutomated: Boolean(data.telebirrAutomated),
+        chapaAutomated: Boolean(data.chapaAutomated),
+        stripeAutomated: Boolean(data.stripeAutomated),
+        stripeWebhookConfigured: Boolean(data.stripeWebhookConfigured),
+        emailConfigured: Boolean(data.emailConfigured),
+        smsOtpConfigured: Boolean(data.smsOtpConfigured),
+        adminPasscodeEnvConfigured: Boolean(data.adminPasscodeEnvConfigured),
+        adminClaimed: Boolean(data.adminClaimed),
+      });
+      if (data.rates) setRates(data.rates);
+      initFirebaseAnalyticsIfAvailable(data.gaMeasurementId).catch(() => {});
     }
   }, []);
 
   const fetchCategories = useCallback(async () => {
-    try {
-      const res = await fetch('/api/categories');
-      if (res.ok) {
-        const data = await res.json();
-        setCategories(data.categories || []);
+    if (!isStaticApiOffline()) {
+      const res = await safeFetchJson<{ categories?: Category[] }>('/api/categories');
+      if (res.ok && res.data && Array.isArray(res.data.categories) && res.data.categories.length > 0) {
+        setCategories(res.data.categories);
+        return;
       }
-    } catch {
-      // ignore
     }
+    // Dynamic Supabase category counts fallback when running static-only
+    const sbCounts = isSupabaseConfigured ? await fetchSupabaseCatalogCounts().catch(() => null) : null;
+    const fallbackCategories: Category[] = FINDIT_DEPARTMENTS.flatMap((dept, deptIdx) =>
+      dept.categorySlugs.map((slug, sIdx) => ({
+        id: deptIdx * 10 + sIdx + 1,
+        slug,
+        name_en: slug
+          .split('-')
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' '),
+        name_am: dept.labelAm,
+        group_name: dept.label,
+        description: `${dept.label} — ${dept.subdepartments.join(', ')}`,
+        commission_rate: 0.05,
+        product_count: sbCounts?.categoryCounts?.[slug] ?? 0,
+      }))
+    );
+    setCategories(fallbackCategories);
   }, []);
 
   const fetchGlobalDivisions = useCallback(async () => {
-    try {
-      const res = await fetch('/api/global/divisions');
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.divisions) && data.divisions.length > 0) {
-          setGlobalDivisions(data.divisions);
-        }
-      }
-    } catch {
-      // keep catalog fallback
+    if (isStaticApiOffline()) return;
+    const res = await safeFetchJson<{ divisions?: GlobalDivisionConfig[] }>('/api/global/divisions');
+    if (res.ok && res.data && Array.isArray(res.data.divisions) && res.data.divisions.length > 0) {
+      setGlobalDivisions(res.data.divisions);
     }
   }, []);
 
@@ -807,17 +892,14 @@ export default function App() {
   );
 
   const fetchRecommendations = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/recommendations/home?sessionId=${encodeURIComponent(sessionId)}`, {
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
-      if (res.ok) {
-        const d = await res.json();
-        setRecommendedProducts(d.products || []);
-        setRecommendationReason(d.reason || '');
-      }
-    } catch {
-      // ignore
+    if (isStaticApiOffline()) return;
+    const res = await safeFetchJson<{ products?: Product[]; reason?: string }>(
+      `/api/recommendations/home?sessionId=${encodeURIComponent(sessionId)}`,
+      { headers: authToken ? { Authorization: `Bearer ${authToken}` } : {} }
+    );
+    if (res.ok && res.data) {
+      setRecommendedProducts(res.data.products || []);
+      setRecommendationReason(res.data.reason || '');
     }
   }, [sessionId, authToken]);
 
@@ -893,7 +975,7 @@ export default function App() {
 
       let apiRows: Product[] = [];
       let apiAvailable = false;
-      try {
+      if (!isStaticApiOffline()) {
         const params = new URLSearchParams();
         if (searchQuery.trim()) params.set('q', searchQuery.trim());
         if (selectedCategory !== 'All') params.set('category', selectedCategory);
@@ -904,15 +986,11 @@ export default function App() {
         if (verifiedOnly) params.set('verified', '1');
         if (sortBy) params.set('sort', sortBy);
 
-        const res = await fetch(`/api/products?${params.toString()}`);
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          const data = await res.json();
-          apiRows = data.products || [];
+        const res = await safeFetchJson<{ products?: Product[] }>(`/api/products?${params.toString()}`);
+        if (res.ok && res.data) {
+          apiRows = res.data.products || [];
           apiAvailable = true;
         }
-      } catch {
-        // Local server unavailable (e.g. static Vercel deployment) — rely on Supabase cloud rows & curated fallback
       }
 
       const curatedFallbackRows = !apiAvailable
@@ -1065,19 +1143,15 @@ export default function App() {
       // ignore
     }
 
-    if (storedToken) {
-      fetch('/api/auth/me', {
+    if (storedToken && !isStaticApiOffline()) {
+      safeFetchJson<{ user?: MarketplaceUser }>('/api/auth/me', {
         headers: { Authorization: `Bearer ${storedToken}` },
       })
-        .then(async (res) => {
-          const ct = res.headers.get('content-type') || '';
-          if (mounted && res.ok && ct.includes('application/json')) {
-            const data = await res.json();
-            if (data.user) {
-              setAuthToken(storedToken);
-              setUser(data.user);
-              return;
-            }
+        .then((res) => {
+          if (mounted && res.ok && res.data?.user) {
+            setAuthToken(storedToken);
+            setUser(res.data.user);
+            return;
           }
           try {
             sessionStorage.removeItem('ethiofindit_auth_token_v1');
@@ -1134,38 +1208,34 @@ export default function App() {
 
           // Exchange Firebase token for a live Express session token when the backend is active
           let alreadyValidExpress = false;
-          try {
-            const cur = sessionStorage.getItem('ethiofindit_auth_token_v1') || '';
-            if (cur) {
-              const checkRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${cur}` } });
-              if (checkRes.ok) {
-                const checkJson = await checkRes.json().catch(() => null);
-                if (checkJson?.user) alreadyValidExpress = true;
+          if (!isStaticApiOffline()) {
+            try {
+              const cur = sessionStorage.getItem('ethiofindit_auth_token_v1') || '';
+              if (cur) {
+                const checkRes = await safeFetchJson<{ user?: MarketplaceUser }>('/api/auth/me', {
+                  headers: { Authorization: `Bearer ${cur}` },
+                });
+                if (checkRes.ok && checkRes.data?.user) alreadyValidExpress = true;
               }
+            } catch {
+              // ignore
             }
-          } catch {
-            // ignore
           }
 
-          if (!alreadyValidExpress) {
-            try {
-              const exRes = await fetch('/api/auth/firebase', {
+          if (!alreadyValidExpress && !isStaticApiOffline()) {
+            const exRes = await safeFetchJson<{ token?: string; user?: MarketplaceUser }>(
+              '/api/auth/firebase',
+              {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ idToken }),
-              });
-              const ct = exRes.headers.get('content-type') || '';
-              if (mounted && exRes.ok && ct.includes('application/json')) {
-                const exData = (await exRes.json()) as { token?: string; user?: MarketplaceUser };
-                if (exData.token && exData.user) {
-                  handleAuthSessionSuccess(exData.token, exData.user);
-                  return;
-                }
               }
-            } catch {
-              // fallback to Firestore profile when running static-only
+            );
+            if (mounted && exRes.ok && exRes.data?.token && exRes.data?.user) {
+              handleAuthSessionSuccess(exRes.data.token, exRes.data.user);
+              return;
             }
-          } else {
+          } else if (alreadyValidExpress) {
             return;
           }
         }
@@ -1231,10 +1301,10 @@ export default function App() {
       const normalizedRef = refParam.trim().toUpperCase().slice(0, 32);
       try {
         localStorage.setItem('findit_ref_code', normalizedRef);
-        if (sessionStorage.getItem('findit_ref_tracked') !== normalizedRef) {
+        if (!isStaticApiOffline() && sessionStorage.getItem('findit_ref_tracked') !== normalizedRef) {
           sessionStorage.setItem('findit_ref_tracked', normalizedRef);
-          fetch(`/api/referrals/track?code=${encodeURIComponent(normalizedRef)}`).catch(() => {});
-          fetch(`/api/earn-with-findit/track-click?code=${encodeURIComponent(normalizedRef)}`).catch(() => {});
+          safeFetchJson(`/api/referrals/track?code=${encodeURIComponent(normalizedRef)}`).catch(() => {});
+          safeFetchJson(`/api/earn-with-findit/track-click?code=${encodeURIComponent(normalizedRef)}`).catch(() => {});
         }
       } catch {
         // ignore storage errors
@@ -1283,11 +1353,10 @@ export default function App() {
       pathname.startsWith('/guides/')
         ? decodeURIComponent(pathname.slice('/guides/'.length).replace(/\/+$/, ''))
         : urlParams.get('guide') || '';
-    if (guideSlug) {
-      fetch(`/api/guides/${encodeURIComponent(guideSlug)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.guide) setActiveGuide(d.guide);
+    if (guideSlug && !isStaticApiOffline()) {
+      safeFetchJson<{ guide?: typeof activeGuide }>(`/api/guides/${encodeURIComponent(guideSlug)}`)
+        .then((res) => {
+          if (res.ok && res.data?.guide) setActiveGuide(res.data.guide);
         })
         .catch(() => {});
     }
@@ -1305,11 +1374,10 @@ export default function App() {
 
     if (pathname.startsWith('/discovery/')) {
       const discSlug = decodeURIComponent(pathname.slice('/discovery/'.length).replace(/\/+$/, ''));
-      if (discSlug) {
-        fetch(`/api/discovery/items/${encodeURIComponent(discSlug)}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d: { item?: DiscoveryItem } | null) => {
-            if (d?.item) setSelectedDiscovery(d.item);
+      if (discSlug && !isStaticApiOffline()) {
+        safeFetchJson<{ item?: DiscoveryItem }>(`/api/discovery/items/${encodeURIComponent(discSlug)}`)
+          .then((res) => {
+            if (res.ok && res.data?.item) setSelectedDiscovery(res.data.item);
           })
           .catch(() => {});
       }
@@ -1321,12 +1389,21 @@ export default function App() {
     }
 
     if (directProductTarget) {
-      fetch(`/api/products/${encodeURIComponent(directProductTarget)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.product) setSelectedProduct(d.product);
-        })
-        .catch(() => {});
+      if (!isStaticApiOffline()) {
+        safeFetchJson<{ product?: Product }>(`/api/products/${encodeURIComponent(directProductTarget)}`)
+          .then((res) => {
+            if (res.ok && res.data?.product) setSelectedProduct(res.data.product);
+          })
+          .catch(() => {});
+      } else {
+        const localMatch = CURATED_BEST_SELLERS.find(
+          (p) =>
+            p.slug === directProductTarget ||
+            p.sku === directProductTarget ||
+            String(p.id) === directProductTarget
+        );
+        if (localMatch) setSelectedProduct(localMatch);
+      }
     }
 
     trackEvent('page_view', { pagePath: pathname });
@@ -1334,18 +1411,18 @@ export default function App() {
     const stripeSessionId = urlParams.get('stripe_session_id');
     const stripeOrder = urlParams.get('order');
     const stripeCancelled = urlParams.get('stripe_cancelled');
-    if (stripeSessionId && stripeOrder) {
-      fetch('/api/payments/stripe/verify', {
+    if (stripeSessionId && stripeOrder && !isStaticApiOffline()) {
+      safeFetchJson<{ ok?: boolean; orderNumber?: string; error?: string }>('/api/payments/stripe/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: stripeSessionId, orderNumber: stripeOrder }),
       })
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.ok) {
+        .then((res) => {
+          const d = res.data;
+          if (res.ok && d?.ok) {
             notify(`Stripe payment verified for order ${d.orderNumber}.`);
           } else {
-            notify(d.error || 'Stripe payment confirmation pending.');
+            notify(d?.error || 'Stripe payment confirmation pending.');
           }
           window.history.replaceState({}, '', '/');
         })
@@ -1356,18 +1433,18 @@ export default function App() {
     }
 
     const chapaTxRef = urlParams.get('chapa_tx_ref');
-    if (chapaTxRef) {
-      fetch('/api/payments/chapa/verify', {
+    if (chapaTxRef && !isStaticApiOffline()) {
+      safeFetchJson<{ ok?: boolean; orderNumber?: string; error?: string }>('/api/payments/chapa/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ txRef: chapaTxRef }),
       })
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.ok) {
+        .then((res) => {
+          const d = res.data;
+          if (res.ok && d?.ok) {
             notify(`Chapa payment verified for order ${d.orderNumber}.`);
           } else {
-            notify(d.error || 'Chapa payment verification pending.');
+            notify(d?.error || 'Chapa payment verification pending.');
           }
           window.history.replaceState({}, '', '/');
         })
@@ -1489,18 +1566,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authToken || user?.role !== 'admin') {
+    if (!authToken || user?.role !== 'admin' || isStaticApiOffline()) {
       setMoneyRadarBadge(0);
       return;
     }
     const loadBadge = () => {
-      fetch('/api/admin/money-radar/badge', {
+      if (isStaticApiOffline()) return;
+      safeFetchJson<{ pendingEnquiriesBadge?: number }>('/api/admin/money-radar/badge', {
         headers: { Authorization: `Bearer ${authToken}` },
       })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d && typeof d.pendingEnquiriesBadge === 'number') {
-            setMoneyRadarBadge(d.pendingEnquiriesBadge);
+        .then((res) => {
+          if (res.ok && res.data && typeof res.data.pendingEnquiriesBadge === 'number') {
+            setMoneyRadarBadge(res.data.pendingEnquiriesBadge);
           }
         })
         .catch(() => {});
@@ -1546,8 +1623,8 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem('findit_cart_v1', JSON.stringify(cart));
-    if (authToken) {
-      fetch('/api/cart', {
+    if (authToken && !isStaticApiOffline()) {
+      safeFetchJson('/api/cart', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1561,12 +1638,13 @@ export default function App() {
   }, [cart, authToken]);
 
   useEffect(() => {
-    if (!authToken) return;
-    fetch('/api/cart', { headers: { Authorization: `Bearer ${authToken}` } })
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.items) && d.items.length > 0 && cart.length === 0) {
-          setCart(d.items);
+    if (!authToken || isStaticApiOffline()) return;
+    safeFetchJson<{ items?: CartItem[] }>('/api/cart', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => {
+        if (res.ok && Array.isArray(res.data?.items) && res.data.items.length > 0 && cart.length === 0) {
+          setCart(res.data.items);
         }
       })
       .catch(() => {});
@@ -1606,6 +1684,14 @@ export default function App() {
                 ? '/findit-civilization'
               : nextTab === 'findit-infinity'
                 ? '/findit-infinity'
+              : nextTab === 'findit-ai-world'
+                ? '/findit-ai-world'
+              : nextTab === 'findit-venture-foundry'
+                ? '/findit-venture-foundry'
+              : nextTab === 'property'
+                ? '/property'
+              : nextTab === 'wealth-ecosystem'
+                ? '/wealth-ecosystem'
               : nextTab === 'cashflow-first'
                 ? '/cashflow-first'
               : nextTab === 'ai-corporation'
@@ -1749,8 +1835,8 @@ export default function App() {
       await signOutSupabase().catch(() => {});
     }
     await firebaseSignOut(auth).catch(() => {});
-    if (authToken && !isSupabaseConfigured) {
-      fetch('/api/auth/logout', {
+    if (authToken && !isSupabaseConfigured && !isStaticApiOffline()) {
+      safeFetchJson('/api/auth/logout', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },
       }).catch(() => {});
@@ -2158,6 +2244,50 @@ export default function App() {
             onOpenFindit2070={() => handleTabNavigate('findit-2070-engine')}
             onOpenEmpire={() => handleTabNavigate('findit-empire')}
             onOpenCivilization={() => handleTabNavigate('findit-civilization')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'findit-ai-world' && (
+          <FinditAiWorldPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'findit-venture-foundry' && (
+          <FinditVentureFoundryPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'property' && (
+          <FinditPropertyGuardianPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            authToken={authToken}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'wealth-ecosystem' && (
+          <GlobalWealthEcosystemPortal
+            language={language}
+            isAdmin={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            onBackToParent={() => handleTabNavigate('marketplace')}
+            onOpenPropertyEmpire={() => handleTabNavigate('property')}
             onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
           />
@@ -2804,7 +2934,7 @@ export default function App() {
 
       <footer className="bg-[#0B100D] dark:bg-[#080C0A] text-[#F7F4EE] border-t border-[#C5A059]/20">
         {/* Mobile Streamlined Compact Footer (< md) */}
-        <div className="block md:hidden px-4 pt-6 pb-24 space-y-4 max-w-lg mx-auto text-xs">
+        <div className="block md:hidden px-4 pt-6 pb-28 space-y-4 max-w-lg mx-auto text-xs">
           {/* Brand & Concise Summary */}
           <div className="flex items-center justify-between gap-3">
             <div className="inline-flex items-center gap-2">
@@ -3127,6 +3257,18 @@ export default function App() {
                 </a>
                 <a href="/findit-infinity" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-infinity'); }} className="hover:text-sky-300 font-semibold text-sky-300">
                   FINDIT ∞ · The World Engine (Child #3)
+                </a>
+                <a href="/findit-ai-world" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-ai-world'); }} className="hover:text-[#DFC48C] font-semibold text-emerald-300">
+                  FINDIT AI WORLD (Child #4 · Wealth &amp; Parenthood)
+                </a>
+                <a href="/findit-venture-foundry" onClick={(e) => { e.preventDefault(); handleTabNavigate('findit-venture-foundry'); }} className="hover:text-[#F5B942] font-semibold text-amber-300">
+                  FINDIT VENTURE FOUNDRY (Child #5 · Zero-Upfront Ventures)
+                </a>
+                <a href="/property-assets" onClick={(e) => { e.preventDefault(); handleTabNavigate('property'); }} className="hover:text-[#E2BC5B] font-semibold text-amber-200">
+                  PROPERTY &amp; ASSETS · Personal Wealth &amp; Asset Empire (Child #6)
+                </a>
+                <a href="/wealth-ecosystem" onClick={(e) => { e.preventDefault(); handleTabNavigate('wealth-ecosystem'); }} className="hover:text-[#DFC48C] font-semibold text-emerald-300">
+                  WEALTH 8–∞ · Command Center &amp; Infinite Specialization
                 </a>
                 <a href="/motor-parts-universe" onClick={(e) => { e.preventDefault(); handleTabNavigate('motor-parts-universe'); }} className="hover:text-[#DFC48C] font-semibold text-[#C5A059]">
                   FINDIT Motor Parts Universe (12 Departments)
@@ -3514,12 +3656,12 @@ export default function App() {
         onRecoveryComplete={() => setAuthRecoveryMode(false)}
       />
 
-      {/* Floating Selam AI Concierge Button across the website */}
+      {/* Floating Selam AI Concierge Button across the website — safe mobile bounds, zero right-edge clipping */}
       <button
         type="button"
         onClick={() => setAiOpen(true)}
         aria-label="Open Selam AI Concierge"
-        className="fixed bottom-20 md:bottom-5 right-4 z-40 bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] px-4 py-2.5 rounded-xl shadow-xl border border-[#C59B38]/40 dark:border-[#0C120F]/20 flex items-center gap-2 hover:bg-[#183D2D] dark:hover:bg-[#D4AA46] transition-colors font-display text-xs font-semibold min-h-[42px]"
+        className="fixed bottom-20 md:bottom-5 right-3 sm:right-4 z-40 max-w-[calc(100vw-1.5rem)] bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl shadow-xl border border-[#C59B38]/40 dark:border-[#0C120F]/20 flex items-center gap-1.5 sm:gap-2 hover:bg-[#183D2D] dark:hover:bg-[#D4AA46] transition-colors font-display text-xs font-semibold min-h-[40px] whitespace-nowrap"
       >
         <Sparkles className="w-4 h-4 text-[#D6AE4B] dark:text-[#0C120F] shrink-0" />
         <span className="hidden sm:inline">Selam AI Concierge</span>
@@ -3891,7 +4033,7 @@ export default function App() {
         <div
           role="region"
           aria-label="Analytics privacy preference"
-          className="fixed bottom-36 md:bottom-6 left-4 z-30 max-w-xs bg-[#0C120F]/95 text-[#FAF8F3] border border-[#C59B38]/40 rounded-xl p-3 shadow-2xl text-[11px] space-y-2"
+          className="fixed bottom-20 md:bottom-6 left-3 right-3 sm:right-auto sm:max-w-xs z-30 bg-[#0C120F]/95 text-[#FAF8F3] border border-[#C59B38]/40 rounded-xl p-3 shadow-2xl text-[11px] space-y-2"
         >
           <p className="text-[#CBD2D9] leading-relaxed">
             We use anonymous first-party analytics to improve search accuracy and product availability across Ethiopia. No personal messages or passwords are ever collected.

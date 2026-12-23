@@ -32,6 +32,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '../lib/i18n';
 import { syncOvernightIntelligenceReportToFirestore } from '../services/firestoreAutopilot';
 import type { CurrencyCode } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface FinditMoneyIntelligenceProps {
   authToken: string | null;
@@ -78,12 +79,17 @@ export function FinditMoneyIntelligence({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/admin/overnight-money-hunt/overview', {
+      const res = await safeFetchJson<OvernightDashboardPayload>('/api/admin/overnight-money-hunt/overview', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to load FINDIT MONEY INTELLIGENCE');
-      setData(json);
+      if (!res.ok || !res.data) {
+        throw new Error(
+          res.isMissingEndpoint
+            ? 'Overnight Money Intelligence API offline on static cloud mode (coming soon).'
+            : res.error || 'Failed to load FINDIT MONEY INTELLIGENCE',
+        );
+      }
+      setData(res.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error loading Money Intelligence');
     } finally {
@@ -113,14 +119,16 @@ export function FinditMoneyIntelligence({
     if (!authToken || runningMission) return;
     setRunningMission(true);
     try {
-      const res = await fetch('/api/admin/overnight-money-hunt/start-mission', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Mission execution failed');
+      const res = await safeFetchJson<{ tasksCompleted?: number; aiNote?: string }>(
+        '/api/admin/overnight-money-hunt/start-mission',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+        },
+      );
+      if (!res.ok || !res.data) throw new Error(res.error || 'Mission execution failed');
       onNotify(
-        `Money Mission Executed (${json.tasksCompleted} closed-loop tasks): ${json.aiNote}`
+        `Money Mission Executed (${res.data.tasksCompleted ?? 0} closed-loop tasks): ${res.data.aiNote ?? ''}`,
       );
       await loadData();
     } catch (err) {
@@ -154,19 +162,21 @@ export function FinditMoneyIntelligence({
     if (!authToken) return;
     setActionBusyId(id);
     try {
-      const res = await fetch(`/api/admin/overnight-money-hunt/catalog/${encodeURIComponent(id)}/decide`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
+      const res = await safeFetchJson<{ publishedProductId?: number }>(
+        `/api/admin/overnight-money-hunt/catalog/${encodeURIComponent(id)}/decide`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ decision }),
         },
-        body: JSON.stringify({ decision }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to update catalog opportunity');
+      );
+      if (!res.ok || !res.data) throw new Error(res.error || 'Failed to update catalog opportunity');
       onNotify(
         decision === 'approve_and_publish'
-          ? `Approved & published to live marketplace (Product #${json.publishedProductId})!`
+          ? `Approved & published to live marketplace (Product #${res.data.publishedProductId})!`
           : `Catalog opportunity updated (${decision}).`
       );
       await loadData();
@@ -181,16 +191,18 @@ export function FinditMoneyIntelligence({
     if (!authToken) return;
     setActionBusyId(id);
     try {
-      const res = await fetch(`/api/admin/overnight-money-hunt/seo/${encodeURIComponent(id)}/toggle`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
+      const res = await safeFetchJson(
+        `/api/admin/overnight-money-hunt/seo/${encodeURIComponent(id)}/toggle`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ apply }),
         },
-        body: JSON.stringify({ apply }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to update SEO optimization');
+      );
+      if (!res.ok) throw new Error(res.error || 'Failed to update SEO optimization');
       onNotify(apply ? 'Safe SEO optimization applied to database.' : 'SEO change safely reverted.');
       await loadData();
     } catch (err) {
@@ -207,15 +219,18 @@ export function FinditMoneyIntelligence({
     if (!authToken) return;
     setActionBusyId(id);
     try {
-      const res = await fetch(`/api/admin/overnight-money-hunt/prospects/${encodeURIComponent(id)}/approve`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
+      const res = await safeFetchJson(
+        `/api/admin/overnight-money-hunt/prospects/${encodeURIComponent(id)}/approve`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action }),
         },
-        body: JSON.stringify({ action }),
-      });
-      if (!res.ok) throw new Error('Failed to update seller prospect');
+      );
+      if (!res.ok) throw new Error(res.error || 'Failed to update seller prospect');
       onNotify(`Seller prospect updated (${action.replace(/_/g, ' ')}).`);
       await loadData();
     } catch (err) {
@@ -229,11 +244,14 @@ export function FinditMoneyIntelligence({
     if (!authToken) return;
     setActionBusyId(id);
     try {
-      const res = await fetch(`/api/admin/overnight-money-hunt/materials/${encodeURIComponent(id)}/approve`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (!res.ok) throw new Error('Failed to approve material');
+      const res = await safeFetchJson(
+        `/api/admin/overnight-money-hunt/materials/${encodeURIComponent(id)}/approve`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+        },
+      );
+      if (!res.ok) throw new Error(res.error || 'Failed to approve material');
       onNotify('Sales material approved and ready for publishing.');
       await loadData();
     } catch (err) {
@@ -247,13 +265,15 @@ export function FinditMoneyIntelligence({
     if (!authToken) return;
     setActionBusyId(id);
     try {
-      const res = await fetch(`/api/admin/overnight-money-hunt/opportunities/${encodeURIComponent(id)}/advance`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to advance stage');
-      onNotify(`Opportunity moved to ${json.opportunity.pipeline_stage} stage.`);
+      const res = await safeFetchJson<{ opportunity?: { pipeline_stage?: string } }>(
+        `/api/admin/overnight-money-hunt/opportunities/${encodeURIComponent(id)}/advance`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+        },
+      );
+      if (!res.ok || !res.data) throw new Error(res.error || 'Failed to advance stage');
+      onNotify(`Opportunity moved to ${res.data.opportunity?.pipeline_stage ?? 'next'} stage.`);
       await loadData();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Stage advance failed');

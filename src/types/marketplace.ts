@@ -231,7 +231,17 @@ export interface Order {
   payment_reference: string;
   payment_status: string;
   order_status: string;
-  escrow_status?: 'pending' | 'held' | 'released' | 'refunded';
+  escrow_status?:
+    | 'pending'
+    | 'held'
+    | 'released'
+    | 'refunded'
+    | 'pending_payment'
+    | 'funds_held'
+    | 'in_delivery'
+    | 'disputed';
+  telebirr_cbe_ref?: string;
+  escrow_note?: string;
   buyer_confirmed_at?: string | null;
   created_at: string;
   items: OrderItem[];

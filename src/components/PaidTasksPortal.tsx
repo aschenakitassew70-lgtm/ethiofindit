@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import type { LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { PAID_TASKS_IMAGES, PaidTasksIcon } from './PaidTasksIcons';
+import { safeFetchJson } from '../lib/safeFetch';
+import { buildPaidTasksCloudFallback } from '../lib/portalFallbacks';
 
 export type PaidTasksTab = 'platforms' | 'tasks' | 'upload' | 'admin';
 
@@ -148,6 +150,7 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
   const [loading, setLoading] = useState(true);
   const [adminLoading, setAdminLoading] = useState(false);
   const [bannerError, setBannerError] = useState(false);
+  const [cloudPreview, setCloudPreview] = useState(false);
 
   // Filters
   const [regionFilter, setRegionFilter] = useState<'all' | 'ethiopia' | 'global'>('all');
@@ -192,33 +195,40 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
-      const resp = await fetch('/api/paid-tasks/overview');
-      if (!resp.ok) throw new Error('Could not load paid tasks hub.');
-      const data = (await resp.json()) as OverviewPayload;
-      setOverview(data);
-      setSettingsPct(String(data.settings.defaultCommissionPct));
-      setSettingsFeaturedFee(String(data.settings.featuredPostFeeEtb));
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to load Paid Tasks Hub.');
+      const res = await safeFetchJson<OverviewPayload>('/api/paid-tasks/overview');
+      if (res.ok && res.data) {
+        setCloudPreview(false);
+        setOverview(res.data);
+        setSettingsPct(String(res.data.settings.defaultCommissionPct));
+        setSettingsFeaturedFee(String(res.data.settings.featuredPostFeeEtb));
+        return;
+      }
+      const fallback = buildPaidTasksCloudFallback();
+      setCloudPreview(true);
+      setOverview(fallback);
+      setSettingsPct(String(fallback.settings.defaultCommissionPct));
+      setSettingsFeaturedFee(String(fallback.settings.featuredPostFeeEtb));
     } finally {
       setLoading(false);
     }
-  }, [onNotify]);
+  }, []);
 
   const loadAdminDashboard = useCallback(async () => {
     if (!isAdmin || !authToken) return;
     setAdminLoading(true);
     try {
-      const resp = await fetch('/api/paid-tasks/admin/dashboard', {
+      const res = await safeFetchJson<AdminPayload>('/api/paid-tasks/admin/dashboard', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      if (!resp.ok) throw new Error('Unable to load admin commission ledger.');
-      const data = (await resp.json()) as AdminPayload;
-      setAdminData(data);
-      setSettingsPct(String(data.settings.defaultCommissionPct));
-      setSettingsFeaturedFee(String(data.settings.featuredPostFeeEtb));
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to load admin panel.');
+      if (!res.ok || !res.data) {
+        if (!res.isMissingEndpoint) {
+          onNotify(res.error || 'Unable to load admin commission ledger.');
+        }
+        return;
+      }
+      setAdminData(res.data);
+      setSettingsPct(String(res.data.settings.defaultCommissionPct));
+      setSettingsFeaturedFee(String(res.data.settings.featuredPostFeeEtb));
     } finally {
       setAdminLoading(false);
     }
@@ -269,43 +279,45 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
   const previewTotal = Number((previewBudget + previewCommission).toFixed(2));
 
   const trackPlatformClick = (slug: string) => {
-    fetch(`/api/paid-tasks/platforms/${encodeURIComponent(slug)}/click`, { method: 'POST' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { clicks?: number } | null) => {
-        if (!data || typeof data.clicks !== 'number') return;
-        setOverview((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            platforms: prev.platforms.map((p) => (p.slug === slug ? { ...p, clicks: data.clicks! } : p)),
-            stats: {
-              ...prev.stats,
-              totalTrafficClicks: prev.stats.totalTrafficClicks + 1,
-            },
-          };
-        });
-      })
-      .catch(() => {});
+    if (cloudPreview) return;
+    void safeFetchJson<{ clicks?: number }>(`/api/paid-tasks/platforms/${encodeURIComponent(slug)}/click`, {
+      method: 'POST',
+    }).then((res) => {
+      const clicks = res.data?.clicks;
+      if (!res.ok || typeof clicks !== 'number') return;
+      setOverview((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          platforms: prev.platforms.map((p) => (p.slug === slug ? { ...p, clicks } : p)),
+          stats: {
+            ...prev.stats,
+            totalTrafficClicks: prev.stats.totalTrafficClicks + 1,
+          },
+        };
+      });
+    });
   };
 
   const trackTaskClick = (uid: string) => {
-    fetch(`/api/paid-tasks/tasks/${encodeURIComponent(uid)}/click`, { method: 'POST' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { clicks?: number } | null) => {
-        if (!data || typeof data.clicks !== 'number') return;
-        setOverview((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            tasks: prev.tasks.map((t) => (t.task_uid === uid ? { ...t, clicks: data.clicks! } : t)),
-            stats: {
-              ...prev.stats,
-              totalTrafficClicks: prev.stats.totalTrafficClicks + 1,
-            },
-          };
-        });
-      })
-      .catch(() => {});
+    if (cloudPreview) return;
+    void safeFetchJson<{ clicks?: number }>(`/api/paid-tasks/tasks/${encodeURIComponent(uid)}/click`, {
+      method: 'POST',
+    }).then((res) => {
+      const clicks = res.data?.clicks;
+      if (!res.ok || typeof clicks !== 'number') return;
+      setOverview((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.task_uid === uid ? { ...t, clicks } : t)),
+          stats: {
+            ...prev.stats,
+            totalTrafficClicks: prev.stats.totalTrafficClicks + 1,
+          },
+        };
+      });
+    });
   };
 
   const handleShareHub = async (customTitle?: string) => {
@@ -326,7 +338,13 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
     setUploadBusy(true);
     setUploadReceipt(null);
     try {
-      const resp = await fetch('/api/paid-tasks/tasks', {
+      const res = await safeFetchJson<{
+        taskUid: string;
+        workerBudgetEtb: number;
+        commissionPct: number;
+        commissionEtb: number;
+        totalEtb: number;
+      }>('/api/paid-tasks/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -340,14 +358,19 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
           posterContact: uploadPosterContact,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not submit task.');
+      if (!res.ok || !res.data) {
+        throw new Error(
+          res.isMissingEndpoint
+            ? 'Direct task submissions on static cloud are coming soon. Please contact 0900094852.'
+            : res.error || 'Could not submit task.',
+        );
+      }
       setUploadReceipt({
-        taskUid: data.taskUid,
-        workerBudgetEtb: data.workerBudgetEtb,
-        commissionPct: data.commissionPct,
-        commissionEtb: data.commissionEtb,
-        totalEtb: data.totalEtb,
+        taskUid: res.data.taskUid,
+        workerBudgetEtb: res.data.workerBudgetEtb,
+        commissionPct: res.data.commissionPct,
+        commissionEtb: res.data.commissionEtb,
+        totalEtb: res.data.totalEtb,
       });
       setUploadTitle('');
       setUploadDescription('');
@@ -366,7 +389,7 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
     if (!applyTarget) return;
     setApplyBusy(true);
     try {
-      const resp = await fetch(`/api/paid-tasks/tasks/${encodeURIComponent(applyTarget.task_uid)}/apply`, {
+      const res = await safeFetchJson(`/api/paid-tasks/tasks/${encodeURIComponent(applyTarget.task_uid)}/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -375,8 +398,7 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
           pitch: applicantPitch,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not submit application.');
+      if (!res.ok) throw new Error(res.error || 'Could not submit application.');
       onNotify('Application sent! The owner will share your contact with the task poster.');
       setApplyTarget(null);
       setApplicantName('');
@@ -393,13 +415,12 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
   const handleAdminApprove = async (uid: string, action: 'approve' | 'reject') => {
     if (!authToken) return;
     try {
-      const resp = await fetch(`/api/paid-tasks/admin/tasks/${encodeURIComponent(uid)}/approve`, {
+      const res = await safeFetchJson(`/api/paid-tasks/admin/tasks/${encodeURIComponent(uid)}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({ action }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Action failed.');
+      if (!res.ok) throw new Error(res.error || 'Action failed.');
       onNotify(action === 'approve' ? 'Task approved and live for customers.' : 'Task rejected.');
       await Promise.all([loadOverview(), loadAdminDashboard()]);
     } catch (err) {
@@ -415,13 +436,12 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
       return;
     }
     try {
-      const resp = await fetch(`/api/paid-tasks/admin/tasks/${encodeURIComponent(uid)}/verify-commission`, {
+      const res = await safeFetchJson(`/api/paid-tasks/admin/tasks/${encodeURIComponent(uid)}/verify-commission`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({ paymentReference }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not verify commission.');
+      if (!res.ok) throw new Error(res.error || 'Could not verify commission.');
       onNotify(`Commission verified with reference ${paymentReference}.`);
       setRefDrafts((prev) => ({ ...prev, [uid]: '' }));
       await Promise.all([loadOverview(), loadAdminDashboard()]);
@@ -435,7 +455,7 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
     if (!authToken) return;
     setSavingSettings(true);
     try {
-      const resp = await fetch('/api/paid-tasks/admin/settings', {
+      const res = await safeFetchJson('/api/paid-tasks/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({
@@ -443,8 +463,7 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
           featuredPostFeeEtb: Number(settingsFeaturedFee),
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not update settings.');
+      if (!res.ok) throw new Error(res.error || 'Could not update settings.');
       onNotify('Commission settings saved.');
       await Promise.all([loadOverview(), loadAdminDashboard()]);
     } catch (err) {
@@ -594,7 +613,12 @@ export const PaidTasksPortal: React.FC<PaidTasksPortalProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 pb-24 md:pb-8">
+        {cloudPreview && (
+          <div className="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-2">
+            <span>Cloud Directory Mode: All 12 verified Ethiopian &amp; global earning platforms are live. Posted task submissions sync soon.</span>
+          </div>
+        )}
         {/* TAB 1: REAL PAID WEBSITES & GIGS */}
         {activeTab === 'platforms' && (
           <div className="space-y-5">

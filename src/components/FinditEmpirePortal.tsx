@@ -25,6 +25,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { LanguageCode } from '../types/marketplace';
+import { fetchSupabasePortalSnapshot, safeFetchJson } from '../lib/safeFetch';
+import { buildEmpireCloudFallback } from '../lib/portalFallbacks';
 
 export interface FinditEmpirePortalProps {
   language: LanguageCode;
@@ -118,6 +120,7 @@ export function FinditEmpirePortal({
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [cloudMode, setCloudMode] = useState(false);
 
   // Forms
   const [propName, setPropName] = useState('');
@@ -163,13 +166,19 @@ export function FinditEmpirePortal({
   const loadData = useCallback(async () => {
     try {
       setErrorMsg(null);
-      const res = await fetch('/api/empire/overview');
-      const json = (await res.json()) as EmpireOverviewPayload & { error?: string };
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to load FINDIT EMPIRE.');
-      setData(json);
-      if (!selectedVentureUid && json.ventures.length > 0) {
-        setSelectedVentureUid(String(json.ventures[0].venture_uid));
+      const res = await safeFetchJson<EmpireOverviewPayload & { error?: string }>('/api/empire/overview');
+      if (res.ok && res.data?.ok) {
+        setCloudMode(false);
+        setData(res.data);
+        if (!selectedVentureUid && res.data.ventures.length > 0) {
+          setSelectedVentureUid(String(res.data.ventures[0].venture_uid));
+        }
+        return;
       }
+      const snapshot = await fetchSupabasePortalSnapshot();
+      const cloud = buildEmpireCloudFallback(snapshot) as EmpireOverviewPayload;
+      setCloudMode(true);
+      setData(cloud);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reach FINDIT EMPIRE.');
     } finally {
@@ -190,12 +199,17 @@ export function FinditEmpirePortal({
     setBusyKey(key);
     setErrorMsg(null);
     try {
-      const res = await fetch(url, { method, headers: headers(), body: JSON.stringify(body) });
-      const json = (await res.json()) as Record<string, unknown>;
-      if (!res.ok || json.ok === false) throw new Error(String(json.error || 'Action failed.'));
+      const res = await safeFetchJson<Record<string, unknown>>(url, {
+        method,
+        headers: headers(),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok || !res.data || res.data.ok === false) {
+        throw new Error(String(res.data?.error || res.error || 'Action failed.'));
+      }
       onNotify?.(okMsg);
       await loadData();
-      return json;
+      return res.data;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Operation error';
       setErrorMsg(msg);
@@ -344,6 +358,12 @@ export function FinditEmpirePortal({
                 Admin Sign In
               </button>
             )}
+          </div>
+        )}
+
+        {cloudMode && (
+          <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-200">
+            Cloud Read-Only Mode: Connected to live Supabase parent marketplace telemetry ({data.parentAuthorizedFeed.top_approved_products.length} listings indexed). Venture mutation actions coming soon on cloud mode.
           </div>
         )}
 

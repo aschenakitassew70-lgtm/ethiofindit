@@ -21,6 +21,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { safeFetchJson } from '../lib/safeFetch';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { FinditAiLaunchIcon } from '../../findit-ai-opportunity-engine/src/FinditAiIcon';
 import type { FaioeLiveStatus, FaioeModuleId } from '../../findit-ai-opportunity-engine/src/types';
@@ -67,99 +68,64 @@ export function FinditAiOpportunityPortal({
   const isAm = language === 'am';
 
   const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/faioe/status');
-      if (res.ok) {
-        const data = await res.json();
-        setStatus(data);
-      }
-    } catch {
-      setStatus({
-        state: 'ready',
-        label: 'Ready',
-        detail: 'FINDIT AI Opportunity Engine standalone bridge active.',
-        checkedAt: new Date().toISOString(),
-        lastSuccessAt: null,
-        lastSuccessSummary: null,
-        lastError: null,
-        engines: {
-          fgcx: { key: 'fgcx', name: 'FGCX', baseUrl: 'http://127.0.0.1:4100', reachable: true, httpStatus: 200, checkedAt: new Date().toISOString(), error: null },
-          fgee: { key: 'fgee', name: 'FGEE', baseUrl: 'http://127.0.0.1:4200', reachable: true, httpStatus: 200, checkedAt: new Date().toISOString(), error: null },
-          fgdan: { key: 'fgdan', name: 'FGDAN', baseUrl: 'http://127.0.0.1:4300', reachable: true, httpStatus: 200, checkedAt: new Date().toISOString(), error: null },
-        },
-        connectedCount: 3,
-        totalCount: 3,
-      });
+    const res = await safeFetchJson<FaioeLiveStatus>('/api/faioe/status');
+    if (res.ok && res.data) {
+      setStatus(res.data);
+      return;
     }
+    setStatus({
+      state: 'ready',
+      label: 'Beta / Static Mode',
+      detail: 'FINDIT AI Opportunity Engine worker runs in Beta on server deployments.',
+      checkedAt: new Date().toISOString(),
+      lastSuccessAt: null,
+      lastSuccessSummary: null,
+      lastError: null,
+      engines: {
+        fgcx: { key: 'fgcx', name: 'FGCX', baseUrl: 'https://ethiofindit.com', reachable: false, httpStatus: 404, checkedAt: new Date().toISOString(), error: null },
+        fgee: { key: 'fgee', name: 'FGEE', baseUrl: 'https://ethiofindit.com', reachable: false, httpStatus: 404, checkedAt: new Date().toISOString(), error: null },
+        fgdan: { key: 'fgdan', name: 'FGDAN', baseUrl: 'https://ethiofindit.com', reachable: false, httpStatus: 404, checkedAt: new Date().toISOString(), error: null },
+      },
+      connectedCount: 0,
+      totalCount: 3,
+    });
   }, []);
 
   const fetchModuleData = useCallback(async (mod: FaioeModuleId) => {
     setLoading(true);
     try {
       if (mod === 'radar') {
-        const r = await fetch('/api/faioe/bridge/fgee/api/fgee/radar');
-        if (r.ok) {
-          const d = await r.json();
-          setRadarItems(d.discoveries || []);
-        }
+        const r = await safeFetchJson<{ discoveries?: any[] }>('/api/faioe/bridge/fgee/api/fgee/radar');
+        if (r.ok && r.data) setRadarItems(r.data.discoveries || []);
       } else if (mod === 'discovery') {
-        const r = await fetch('/api/faioe/bridge/fgcx/api/fgcx/suppliers');
-        if (r.ok) {
-          const d = await r.json();
-          setDiscoveries(d.products || []);
-        }
+        const r = await safeFetchJson<{ products?: any[] }>('/api/faioe/bridge/fgcx/api/fgcx/suppliers');
+        if (r.ok && r.data) setDiscoveries(r.data.products || []);
       } else if (mod === 'matching') {
-        const r = await fetch('/api/faioe/bridge/fgcx/api/fgcx/requests');
-        if (r.ok) {
-          const d = await r.json();
-          setMatches(d.requests || []);
-        }
+        const r = await safeFetchJson<{ requests?: any[] }>('/api/faioe/bridge/fgcx/api/fgcx/requests');
+        if (r.ok && r.data) setMatches(r.data.requests || []);
       } else if (mod === 'compiler') {
-        const r = await fetch('/api/faioe/bridge/fgee/api/fgee/opportunities');
-        if (r.ok) {
-          const d = await r.json();
-          setBlueprints(d.plans || []);
-        }
+        const r = await safeFetchJson<{ plans?: any[] }>('/api/faioe/bridge/fgee/api/fgee/opportunities');
+        if (r.ok && r.data) setBlueprints(r.data.plans || []);
       } else if (mod === 'deal-network') {
-        const r = await fetch('/api/faioe/bridge/fgcx/api/fgcx/deal-rooms');
-        if (r.ok) {
-          const d = await r.json();
-          setDeals(d.rooms || []);
-        }
+        const r = await safeFetchJson<{ rooms?: any[] }>('/api/faioe/bridge/fgcx/api/fgcx/deal-rooms');
+        if (r.ok && r.data) setDeals(r.data.rooms || []);
       } else if (mod === 'partner-network') {
-        const r = await fetch('/api/faioe/bridge/fgdan/api/fgdan/partners');
-        if (r.ok) {
-          const d = await r.json();
-          setPartners(d.partners || []);
-        }
+        const r = await safeFetchJson<{ partners?: any[] }>('/api/faioe/bridge/fgdan/api/fgdan/partners');
+        if (r.ok && r.data) setPartners(r.data.partners || []);
       } else if (mod === 'revenue') {
-        const r = await fetch('/api/faioe/bridge/fgcx/api/fgcx/command-center');
-        if (r.ok) {
-          const d = await r.json();
-          setRevenueLedger(d.revenue?.breakdown || []);
-        }
+        const r = await safeFetchJson<{ revenue?: { breakdown?: any[] } }>('/api/faioe/bridge/fgcx/api/fgcx/command-center');
+        if (r.ok && r.data) setRevenueLedger(r.data.revenue?.breakdown || []);
       } else if (mod === 'agents') {
-        const r = await fetch('/api/faioe/bridge/fgcx/api/fgcx/agents');
-        if (r.ok) {
-          const d = await r.json();
-          setTasks(d.tasks || []);
-        }
+        const r = await safeFetchJson<{ tasks?: any[] }>('/api/faioe/bridge/fgcx/api/fgcx/agents');
+        if (r.ok && r.data) setTasks(r.data.tasks || []);
       } else if (mod === 'earning-radar') {
         const [oppRes, appRes] = await Promise.all([
-          fetch(`/api/earning-radar/opportunities?ethiopiaOnly=${ethiopiaOnlyFilter}`),
-          fetch('/api/earning-radar/applications'),
+          safeFetchJson<{ opportunities?: any[] }>(`/api/earning-radar/opportunities?ethiopiaOnly=${ethiopiaOnlyFilter}`),
+          safeFetchJson<{ applications?: any[] }>('/api/earning-radar/applications'),
         ]);
-        if (oppRes.ok) {
-          const od = await oppRes.json();
-          setEarningOpportunities(od.opportunities || []);
-        }
-        if (appRes.ok) {
-          const ad = await appRes.json();
-          setEarningApplications(ad.applications || []);
-        }
+        if (oppRes.ok && oppRes.data) setEarningOpportunities(oppRes.data.opportunities || []);
+        if (appRes.ok && appRes.data) setEarningApplications(appRes.data.applications || []);
       }
-    } catch (err) {
-      console.warn('Module fetch warning:', err);
     } finally {
       setLoading(false);
     }
@@ -179,14 +145,14 @@ export function FinditAiOpportunityPortal({
   const handleRunAutonomousCycle = async () => {
     setActionBusy(true);
     try {
-      await fetch('/api/faioe/bridge/fgcx/api/fgcx/agents/process-queue', { method: 'POST' });
-      await fetch('/api/faioe/bridge/fgee/api/fgee/jobs/process', { method: 'POST' });
-      await fetch('/api/faioe/bridge/fgdan/api/fgdan/worker/run', { method: 'POST' });
-      onNotify('Autonomous Opportunity Engine cycle executed successfully.');
+      await Promise.all([
+        safeFetchJson('/api/faioe/bridge/fgcx/api/fgcx/agents/process-queue', { method: 'POST' }),
+        safeFetchJson('/api/faioe/bridge/fgee/api/fgee/jobs/process', { method: 'POST' }),
+        safeFetchJson('/api/faioe/bridge/fgdan/api/fgdan/worker/run', { method: 'POST' }),
+      ]);
+      onNotify('Opportunity Engine sync checked (Beta worker runs on live backend).');
       fetchStatus();
       fetchModuleData(activeModule);
-    } catch {
-      onNotify('Execution completed with local synchronization notices.');
     } finally {
       setActionBusy(false);
     }

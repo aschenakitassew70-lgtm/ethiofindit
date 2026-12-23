@@ -39,6 +39,8 @@ import {
   type MoneyEngineFirestoreBundle,
 } from '../services/firestoreMoneyEngine';
 import { connectFirebaseGooglePopup } from '../services/firestoreMotorExchange';
+import { fetchSupabasePortalSnapshot, safeFetchJson } from '../lib/safeFetch';
+import { buildMoneyEngineCloudFallback } from '../lib/portalFallbacks';
 
 export type MoneyEngineTab =
   | 'mission'
@@ -289,6 +291,8 @@ export function MoneyEngine2070Portal({
     setActiveTab(initialTab);
   }, [initialTab]);
 
+  const [cloudMode, setCloudMode] = useState(false);
+
   const adminFetch = useCallback(
     async (path: string, init?: RequestInit) => {
       const headers: Record<string, string> = {
@@ -296,12 +300,14 @@ export function MoneyEngine2070Portal({
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         ...(init?.headers as Record<string, string> | undefined),
       };
-      const res = await fetch(path, { ...init, headers, cache: 'no-store' });
-      const data = await res.json().catch(() => ({}));
+      const res = await safeFetchJson<Record<string, unknown>>(path, { ...init, headers, cache: 'no-store' });
       if (!res.ok) {
-        throw new Error(String((data as { error?: string }).error || `Request failed (${res.status})`));
+        if (res.isMissingEndpoint) {
+          throw new Error('Server worker API offline on static cloud mode (coming soon).');
+        }
+        throw new Error(String(res.error || `Request failed (${res.status})`));
       }
-      return data;
+      return res.data || {};
     },
     [authToken],
   );
@@ -310,40 +316,67 @@ export function MoneyEngine2070Portal({
     setLoading(true);
     try {
       const [ovRes, opRes] = await Promise.all([
-        fetch('/api/money-engine/overview', { cache: 'no-store' }),
-        fetch(
+        safeFetchJson<OverviewPayload>('/api/money-engine/overview', { cache: 'no-store' }),
+        safeFetchJson<{ items: Array<Record<string, unknown>> }>(
           `/api/money-engine/opportunities?sector=${encodeURIComponent(sectorFilter)}&status=${encodeURIComponent(statusFilter)}`,
           { cache: 'no-store' },
         ),
       ]);
-      if (ovRes.ok) {
-        const ovData = (await ovRes.json()) as OverviewPayload;
-        setOverview(ovData);
-      }
-      if (opRes.ok) {
-        const opData = (await opRes.json()) as { items: Array<Record<string, unknown>> };
-        setPublicOpps(opData.items || []);
+      if (ovRes.ok && ovRes.data) {
+        setCloudMode(false);
+        setOverview(ovRes.data);
+        if (opRes.ok && opRes.data) {
+          setPublicOpps(opRes.data.items || []);
+        }
+        if (isAdmin && authToken) {
+          const dashRes = await safeFetchJson<DashboardPayload>('/api/money-engine/dashboard', {
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${authToken}`,
+            },
+            cache: 'no-store',
+          });
+          if (dashRes.ok && dashRes.data) {
+            const dash = dashRes.data;
+            setDashboard(dash);
+            const sMap = new Map(dash.settings.map((s) => [s.setting_key, s.setting_value]));
+            setSettingsForm({
+              schedulerEnabled: sMap.get('scheduler_enabled') !== '0',
+              intervalMinutes: sMap.get('scheduler_interval_minutes') || '15',
+              maxTasksPerRun: sMap.get('max_tasks_per_run') || '5',
+              dailyAiBudgetUsd: sMap.get('daily_ai_budget_usd') || '1.00',
+            });
+          }
+        } else {
+          setDashboard(null);
+        }
+        return;
       }
 
-      if (isAdmin && authToken) {
-        const dash = (await adminFetch('/api/money-engine/dashboard')) as DashboardPayload;
-        setDashboard(dash);
-        const sMap = new Map(dash.settings.map((s) => [s.setting_key, s.setting_value]));
-        setSettingsForm({
-          schedulerEnabled: sMap.get('scheduler_enabled') !== '0',
-          intervalMinutes: sMap.get('scheduler_interval_minutes') || '15',
-          maxTasksPerRun: sMap.get('max_tasks_per_run') || '5',
-          dailyAiBudgetUsd: sMap.get('daily_ai_budget_usd') || '1.00',
-        });
-      } else {
-        setDashboard(null);
-      }
+      // Static host / cloud fallback backed by live Supabase counts
+      const snapshot = await fetchSupabasePortalSnapshot();
+      const cloud = buildMoneyEngineCloudFallback(snapshot);
+      setCloudMode(true);
+      setOverview(cloud);
+      setDashboard(null);
+      setPublicOpps(
+        snapshot.recentListings.slice(0, 12).map((row) => ({
+          opportunity_uid: row.id,
+          sector_slug: row.category_slug,
+          title: row.title,
+          customer_need: `${row.city || 'Ethiopia'} · ${row.condition || 'Available'}`,
+          potential_supplier: row.seller_name || 'Verified Marketplace Listing',
+          selling_price_etb: Number(row.price_etb || 0),
+          commission_rate_pct: 5,
+          verification_status: 'verified',
+        })),
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load Money Engine data.', 'err');
     } finally {
       setLoading(false);
     }
-  }, [adminFetch, authToken, isAdmin, onNotify, sectorFilter, statusFilter]);
+  }, [authToken, isAdmin, onNotify, sectorFilter, statusFilter]);
 
   useEffect(() => {
     void loadAll();
@@ -982,6 +1015,12 @@ export function MoneyEngine2070Portal({
             </div>
           ))}
         </div>
+
+        {cloudMode && (
+          <div className="mb-4 rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-200">
+            Cloud Read-Only Mode: Synced with live Supabase catalog &amp; profit calculator. Autonomous server actions coming soon.
+          </div>
+        )}
 
         {/* TAB 1: MISSION & RADAR */}
         {activeTab === 'mission' && (

@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { safeFetchJson } from '../lib/safeFetch';
 import type { LanguageCode } from '../types/marketplace';
 
 export interface FinditCivilizationPortalProps {
@@ -125,20 +126,14 @@ export function FinditCivilizationPortal({
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
-    try {
-      const res = await fetch('/api/civilization/overview', { cache: 'no-store' });
-      const json = (await res.json()) as CivOverviewPayload & { error?: string };
-      if (!res.ok || !json.ok) {
-        setErrorMsg(json.error || 'Unable to load FINDIT CIVILIZATION.');
-      } else {
-        setData(json);
-        setErrorMsg(null);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Network error loading FINDIT CIVILIZATION.');
-    } finally {
-      setLoading(false);
+    const res = await safeFetchJson<CivOverviewPayload & { error?: string }>('/api/civilization/overview', { cache: 'no-store' });
+    if (res.ok && res.data?.ok) {
+      setData(res.data);
+      setErrorMsg(null);
+    } else {
+      setErrorMsg('Coming Soon / Beta — Civilization knowledge worker is offline on static cloud mode.');
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -153,7 +148,7 @@ export function FinditCivilizationPortal({
     }
     setBusyKey(key);
     try {
-      const res = await fetch(url, {
+      const res = await safeFetchJson<{ ok?: boolean; error?: string }>(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -161,9 +156,8 @@ export function FinditCivilizationPortal({
         },
         body: JSON.stringify(body),
       });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !json.ok) {
-        notify(json.error || 'Action failed.');
+      if (!res.ok || !res.data?.ok) {
+        notify(res.data?.error || res.error || 'Coming Soon / Beta — Admin action requires live worker.');
         return false;
       }
       notify(okMsg);

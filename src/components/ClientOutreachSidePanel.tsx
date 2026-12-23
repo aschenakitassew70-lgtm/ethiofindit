@@ -1257,7 +1257,7 @@ export function ClientOutreachDockedTab({
       type="button"
       onClick={onOpen}
       aria-label="Open Automated Client Finder & Outreach Side Panel"
-      className="fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] px-2.5 py-3 rounded-l-2xl shadow-2xl border-y border-l border-[#C59B38]/50 flex flex-col items-center gap-2 hover:translate-x-[-3px] transition-transform group cursor-pointer"
+      className="hidden md:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 bg-[#0F291E] dark:bg-[#C59B38] text-[#FAF8F3] dark:text-[#0C120F] px-2.5 py-3 rounded-l-2xl shadow-2xl border-y border-l border-[#C59B38]/50 flex-col items-center gap-2 hover:translate-x-[-3px] transition-transform group cursor-pointer"
       title="Automated Client Finder & Outreach"
     >
       <div className="relative">

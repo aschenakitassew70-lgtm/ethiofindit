@@ -11,7 +11,6 @@ import {
   Heart,
   MapPin,
   Menu,
-  Package,
   Phone,
   Send,
   Share2,
@@ -29,7 +28,8 @@ import {
   parseAttributesObject,
   resolveDepartmentFromCategorySlug,
 } from '../lib/catalogSchema';
-import { COPY, formatMoney, formatPriceOrCall, getSafeImageUrl, CANONICAL_SITE_URL } from '../lib/i18n';
+import { COPY, formatMoney, formatPriceOrCall, CANONICAL_SITE_URL } from '../lib/i18n';
+import { resolveProductFallbackImage } from '../lib/listingImageFallback';
 import type { Category, CurrencyCode, LanguageCode, MarketplaceUser, Product } from '../types/marketplace';
 import { BusinessNewsFeedSection } from './BusinessNewsFeedSection';
 import { FeaturedWulingEvBanner } from './FeaturedWulingEvBanner';
@@ -56,8 +56,14 @@ import { MotorcyclesHomepagePromoCard } from './MotorcyclesSupermarketIcons';
 import { ArbaMinchPartsPromoCard } from './ArbaMinchPartsIcons';
 import { MoneyEngine2070PromoCard } from './MoneyEngine2070Icons';
 import { PaidTasksPromoCard } from './PaidTasksIcons';
-import { ListingContactActions } from './ListingContactActions';
-import { ETHIOPIAN_DISCOVERY_CITIES } from '../lib/marketplaceI18n';
+import { ListingContactActions, VerifiedSellerBadge } from './ListingContactActions';
+import {
+  ETHIOPIAN_DISCOVERY_CITIES,
+  formatLibreStatusLabel,
+  getMarketplaceDict,
+  isMotorCategorySlug,
+} from '../lib/marketplaceI18n';
+import { isStaticApiOffline, safeFetchJson } from '../lib/safeFetch';
 import {
   PredictiveSearchEnhancer,
   RecentlyViewedBar,
@@ -97,6 +103,8 @@ interface CatalogSectionProps {
   onMaxUsdTierChange: (tier: number | null) => void;
   cityFilter: string;
   onCityFilterChange: (city: string) => void;
+  countryFilter?: string;
+  onChangeCountry?: (country: string) => void;
   conditionFilter: string;
   onConditionFilterChange: (cond: string) => void;
   minPriceEtb?: string;
@@ -251,24 +259,28 @@ export function CatalogSection({
   const [savingSearch, setSavingSearch] = useState(false);
 
   useEffect(() => {
-    if (authToken) {
-      fetch('/api/saved-searches', {
-        headers: { Authorization: `Bearer ${authToken}` },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d && Array.isArray(d.savedSearches)) {
-            setSavedSearches(d.savedSearches);
-          }
-        })
-        .catch(() => {});
-    } else {
+    const loadLocal = () => {
       try {
         const local = JSON.parse(localStorage.getItem('findit_saved_searches_v1') || '[]');
         if (Array.isArray(local)) setSavedSearches(local);
       } catch {
         // ignore
       }
+    };
+    if (authToken && !isStaticApiOffline()) {
+      safeFetchJson<{ savedSearches?: SavedSearchEntry[] }>('/api/saved-searches', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      })
+        .then((res) => {
+          if (res.ok && res.data && Array.isArray(res.data.savedSearches)) {
+            setSavedSearches(res.data.savedSearches);
+          } else {
+            loadLocal();
+          }
+        })
+        .catch(() => loadLocal());
+    } else {
+      loadLocal();
     }
   }, [authToken]);
 
@@ -286,69 +298,67 @@ export function CatalogSection({
     }
     setSavingSearch(true);
     try {
-      if (authToken) {
-        const res = await fetch('/api/saved-searches', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({
-            queryText: searchQuery.trim(),
-            categorySlug: selectedCategory,
-            city: cityFilter,
-            maxPriceEtb: parsedMax,
-            verifiedOnly,
-          }),
-        });
-        const d = await res.json();
-        if (!res.ok) {
-          onNotify?.(d.error || 'Could not save search.');
+      if (authToken && !isStaticApiOffline()) {
+        const res = await safeFetchJson<{ savedSearch?: SavedSearchEntry; error?: string }>(
+          '/api/saved-searches',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${authToken}`,
+            },
+            body: JSON.stringify({
+              queryText: searchQuery.trim(),
+              categorySlug: selectedCategory,
+              city: cityFilter,
+              maxPriceEtb: parsedMax,
+              verifiedOnly,
+            }),
+          }
+        );
+        if (res.ok && res.data?.savedSearch) {
+          setSavedSearches((prev) => [res.data!.savedSearch!, ...prev]);
+          onNotify?.('Search & price alert saved! You will receive alerts for matching drops.');
           return;
         }
-        setSavedSearches((prev) => [d.savedSearch, ...prev]);
-        onNotify?.('Search & price alert saved! You will receive alerts for matching drops.');
-      } else {
-        const entry: SavedSearchEntry = {
-          id: `local-${Date.now()}`,
-          query_text: searchQuery.trim(),
-          category_slug: selectedCategory,
-          city: cityFilter,
-          max_price_etb: parsedMax,
-          verified_only: verifiedOnly ? 1 : 0,
-          isLocal: true,
-        };
-        setSavedSearches((prev) => {
-          const next = [entry, ...prev].slice(0, 12);
-          try {
-            localStorage.setItem('findit_saved_searches_v1', JSON.stringify(next));
-          } catch {
-            // ignore
-          }
-          return next;
-        });
-        onNotify?.('Search saved locally. Sign in anytime to enable email & instant drop alerts.');
       }
+      const entry: SavedSearchEntry = {
+        id: `local-${Date.now()}`,
+        query_text: searchQuery.trim(),
+        category_slug: selectedCategory,
+        city: cityFilter,
+        max_price_etb: parsedMax,
+        verified_only: verifiedOnly ? 1 : 0,
+        isLocal: true,
+      };
+      setSavedSearches((prev) => {
+        const next = [entry, ...prev].slice(0, 12);
+        try {
+          localStorage.setItem('findit_saved_searches_v1', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      onNotify?.('Search saved locally. Sign in anytime to enable drop alerts.');
     } finally {
       setSavingSearch(false);
     }
   }
 
   async function handleDeleteSavedSearch(item: SavedSearchEntry) {
-    if (authToken && typeof item.id === 'number') {
-      await fetch(`/api/saved-searches/${item.id}`, {
+    if (authToken && typeof item.id === 'number' && !isStaticApiOffline()) {
+      await safeFetchJson(`/api/saved-searches/${item.id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
       }).catch(() => {});
     }
     setSavedSearches((prev) => {
       const next = prev.filter((x) => x.id !== item.id);
-      if (!authToken) {
-        try {
-          localStorage.setItem('findit_saved_searches_v1', JSON.stringify(next));
-        } catch {
-          // ignore
-        }
+      try {
+        localStorage.setItem('findit_saved_searches_v1', JSON.stringify(next));
+      } catch {
+        // ignore
       }
       return next;
     });
@@ -368,8 +378,8 @@ export function CatalogSection({
   }
 
   const verifiedShowcaseProducts = useMemo(() => {
-    const verified = products.filter((p) => p.seller_verified || p.is_featured || p.avg_rating >= 4.5);
-    return (verified.length > 0 ? verified : products).slice(0, 6);
+    const verified = products.filter((p) => Boolean(p.seller_verified));
+    return verified.slice(0, 6);
   }, [products]);
 
   const newestShowcaseProducts = useMemo(() => {
@@ -518,7 +528,9 @@ export function CatalogSection({
 
           <div className="flex items-center gap-4 shrink-0">
             <span className="hidden md:inline-block font-mono tabular-nums text-[#8C948E]">
-              {isAm ? 'የተረጋገጡ ንብረቶች፡ 421.7M ETB' : 'Audited Assets · 421.7M ETB'}
+              {isAm
+                ? `ንቁ ዝርዝሮች · ${products.length.toLocaleString('en-US')}`
+                : `Active Listings · ${products.length.toLocaleString('en-US')}`}
             </span>
             {onOpenAiAutopilot && (
               <button
@@ -542,6 +554,8 @@ export function CatalogSection({
           onSearchChange={onSearchChange}
           cityFilter={cityFilter}
           onCityFilterChange={onCityFilterChange}
+          countryFilter={countryFilter}
+          onChangeCountry={onChangeCountry}
           onSelectCategory={(slug) => onCategoryChange(slug)}
           onExecuteSearch={scrollToLiveCatalog}
           onExploreGlobalHub={onExploreGlobalHub}
@@ -1921,7 +1935,13 @@ function ProductCard({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const [selectedTier, setSelectedTier] = useState<VolumeTierKey>('retail');
-  const safeImg = getSafeImageUrl(product.image_url);
+  const resolvedPrimary = resolveProductFallbackImage(product);
+  const resolvedBackup = resolveProductFallbackImage({
+    title: product.title,
+    category_slug: product.category_slug,
+    subcategory: product.subcategory,
+  });
+  const displayImg = imgFailed ? resolvedBackup : resolvedPrimary;
   const displayTitle = language === 'am' && product.title_am ? product.title_am : product.title;
   const isAm = language === 'am';
 
@@ -1975,26 +1995,16 @@ function ProductCard({
         onClick={onSelect}
         className="relative aspect-[4/3] bg-[#F3EFE6] dark:bg-[#19231E] overflow-hidden cursor-pointer"
       >
-        {safeImg && !imgFailed ? (
-          <img
-            src={safeImg}
-            alt={product.title}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-5 text-center bg-gradient-to-br from-[#F3EFE6] to-[#E7E0D2] dark:from-[#19231E] dark:to-[#111815] space-y-1.5">
-            <Package className="w-8 h-8 text-[#9E7823] dark:text-[#E2BC5B]" />
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200">
-              {isAm ? 'የሻጭ ፎቶ በማረጋገጥ ላይ' : 'Seller Photos Pending Verification'}
-            </span>
-            <span className="text-xs font-medium text-[#4D5550] dark:text-[#C7D2CC] line-clamp-2">
-              {displayTitle}
-            </span>
-          </div>
-        )}
+        <img
+          src={displayImg}
+          alt={product.title}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!imgFailed) setImgFailed(true);
+          }}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+        />
 
         <div className="absolute top-3 right-3 flex items-center gap-1.5">
           <button
@@ -2091,7 +2101,26 @@ function ProductCard({
             product.attributes && Object.keys(product.attributes).length > 0
               ? product.attributes
               : parseAttributesObject(product.attributes_json);
-          const attrEntries = Object.entries(parsedAttrs).slice(0, 3);
+          const dict = getMarketplaceDict(language);
+          const isMotor = isMotorCategorySlug(product.category_slug);
+          const motorEntries: Array<[string, string]> = isMotor
+            ? ([
+                [dict.attrMake, parsedAttrs.make || product.brand || ''],
+                [dict.attrModel, parsedAttrs.model || product.model || ''],
+                [dict.attrYear, parsedAttrs.year || ''],
+                [dict.attrMileage, parsedAttrs.mileage_km ? `${Number(parsedAttrs.mileage_km).toLocaleString()} km` : ''],
+                [dict.attrTransmission, parsedAttrs.transmission || ''],
+                [dict.attrFuelType, parsedAttrs.fuel_type || ''],
+                [dict.attrPlateCode, parsedAttrs.plate_code || ''],
+                [dict.attrLibreStatus, parsedAttrs.libre_status ? formatLibreStatusLabel(parsedAttrs.libre_status, language) : ''],
+              ] as Array<[string, string]>).filter(([, v]) => Boolean(v && v.trim()))
+            : [];
+          const attrEntries =
+            motorEntries.length > 0
+              ? motorEntries.slice(0, 4)
+              : Object.entries(parsedAttrs)
+                  .filter(([k]) => !['telegram_handle', 'live_proof_stamped_at'].includes(k))
+                  .slice(0, 3);
           if (attrEntries.length === 0) return null;
           return (
             <div className="flex flex-wrap gap-1 text-[10px] text-[#4D5550] dark:text-[#A9B4AD]">
@@ -2116,7 +2145,7 @@ function ProductCard({
             )}
             <span className="truncate">{product.city_origin || locationLabel}</span>
           </span>
-          {(product.seller_verified || exportMeta.isLuxuryExport) ? (
+          {product.seller_verified ? (
             <span
               title="ID-Verified Seller / Licensed Exporter"
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0"
@@ -2299,7 +2328,13 @@ function DiscoverEthiopiaCard({
   onAddToCart: () => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const safeImg = getSafeImageUrl(product.image_url);
+  const resolvedPrimary = resolveProductFallbackImage(product);
+  const resolvedBackup = resolveProductFallbackImage({
+    title: product.title,
+    category_slug: product.category_slug,
+    subcategory: product.subcategory,
+  });
+  const displayImg = imgFailed ? resolvedBackup : resolvedPrimary;
 
   return (
     <article className="group bg-[#FAF8F3] dark:bg-[#19231E] border border-[#E3DDD0] dark:border-[#24342C] hover:border-[#0F291E]/50 dark:hover:border-[#C59B38]/60 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
@@ -2307,23 +2342,16 @@ function DiscoverEthiopiaCard({
         onClick={onSelect}
         className="relative aspect-[4/3] bg-[#EFEAE0] dark:bg-[#1E2B24] overflow-hidden cursor-pointer"
       >
-        {safeImg && !imgFailed ? (
-          <img
-            src={safeImg}
-            alt={product.title}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-5 text-center bg-gradient-to-br from-[#F3EFE6] to-[#E7E0D2] dark:from-[#19231E] dark:to-[#111815]">
-            <Package className="w-7 h-7 text-[#5A635D] dark:text-[#A9B4AD] mb-2" />
-            <span className="text-xs font-medium text-[#4D5550] dark:text-[#C7D2CC] line-clamp-2">
-              {product.title}
-            </span>
-          </div>
-        )}
+        <img
+          src={displayImg}
+          alt={product.title}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!imgFailed) setImgFailed(true);
+          }}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+        />
       </div>
 
       <div className="p-4 flex flex-col flex-1 gap-2">
@@ -2350,6 +2378,23 @@ function DiscoverEthiopiaCard({
             </span>
           )}
         </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-[#5A635D] dark:text-[#A9B4AD] truncate">
+            {product.seller_name || 'Verified Seller'}
+          </span>
+          <VerifiedSellerBadge verified={Boolean(product.seller_verified)} language={language} compact />
+        </div>
+
+        <ListingContactActions
+          phone={product.seller_phone}
+          telegramHandle={product.attributes?.telegram_handle}
+          listingTitle={product.title}
+          priceLabel={formatPriceOrCall(product.price_etb, currency, rates, language)}
+          language={language}
+          compact
+          stopPropagation
+        />
 
         <div className="grid grid-cols-2 gap-2 pt-1">
           {Number(product.price_etb) <= 0 ? (

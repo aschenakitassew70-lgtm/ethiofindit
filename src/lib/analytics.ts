@@ -251,32 +251,35 @@ export function trackFirstPartyAndGa4Event(params: {
     // ignore analytics SDK blockers
   }
 
-  // 2. First-party privacy-conscious SQLite aggregation
-  fetch('/api/events', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(params.authToken ? { Authorization: `Bearer ${params.authToken}` } : {}),
-    },
-    body: JSON.stringify({
-      sessionId: params.sessionId,
-      eventType: params.eventType,
-      productId: params.productId,
-      categorySlug: params.categorySlug,
-      queryText: params.queryText,
-      referrerSource: attribution.referrerSource,
-      utmSource: attribution.utmSource,
-      utmMedium: attribution.utmMedium,
-      utmCampaign: attribution.utmCampaign,
-      pagePath: params.pagePath || window.location.pathname,
-      city: params.city,
-      country: params.country,
-      searchResultsCount: params.searchResultsCount,
-      dedupeKey,
-      brandTag: params.brandTag,
-      sellerIdTarget: params.sellerIdTarget,
-    }),
-  }).catch(() => {});
+  // 2. First-party analytics ping (skips cleanly if static host has no backend worker)
+  void import('./safeFetch').then(({ isStaticApiOffline, safeFetchJson }) => {
+    if (isStaticApiOffline()) return;
+    void safeFetchJson('/api/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(params.authToken ? { Authorization: `Bearer ${params.authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        sessionId: params.sessionId,
+        eventType: params.eventType,
+        productId: params.productId,
+        categorySlug: params.categorySlug,
+        queryText: params.queryText,
+        referrerSource: attribution.referrerSource,
+        utmSource: attribution.utmSource,
+        utmMedium: attribution.utmMedium,
+        utmCampaign: attribution.utmCampaign,
+        pagePath: params.pagePath || window.location.pathname,
+        city: params.city,
+        country: params.country,
+        searchResultsCount: params.searchResultsCount,
+        dedupeKey,
+        brandTag: params.brandTag,
+        sellerIdTarget: params.sellerIdTarget,
+      }),
+    });
+  });
 }
 
 export function sendEngagementPing(sessionId: string, durationSec: number, authToken?: string | null): void {
@@ -286,22 +289,16 @@ export function sendEngagementPing(sessionId: string, durationSec: number, authT
     eventType: 'session_ping',
     durationSec: Math.round(durationSec),
   });
-  try {
-    if (navigator.sendBeacon && !authToken) {
-      const blob = new Blob([payload], { type: 'application/json' });
-      navigator.sendBeacon('/api/events', blob);
-      return;
-    }
-  } catch {
-    // fallback to fetch
-  }
-  fetch('/api/events', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-    },
-    body: payload,
-    keepalive: true,
-  }).catch(() => {});
+  void import('./safeFetch').then(({ isStaticApiOffline, safeFetchJson }) => {
+    if (isStaticApiOffline()) return;
+    void safeFetchJson('/api/events', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: payload,
+      keepalive: true,
+    });
+  });
 }

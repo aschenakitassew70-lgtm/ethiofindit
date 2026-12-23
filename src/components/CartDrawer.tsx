@@ -145,24 +145,46 @@ export function CartDrawer({
   if (!open) return null;
 
   async function handleValidatePromo() {
-    if (!promoCode.trim()) return;
-    const res = await fetch('/api/promo/validate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: promoCode.trim(), subtotalEtb }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      onNotify(data.error || 'Invalid promo code.');
+    const code = promoCode.trim().toUpperCase();
+    if (!code) return;
+    const { safeFetchJson } = await import('../lib/safeFetch');
+    const res = await safeFetchJson<{ promo?: { code: string; discount_type: string; discount_value: number }; error?: string }>(
+      '/api/promo/validate',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotalEtb }),
+      },
+    );
+    if (res.ok && res.data?.promo) {
+      setAppliedPromo(res.data.promo);
+      onNotify(`Promo ${res.data.promo.code} applied.`);
       return;
     }
-    setAppliedPromo(data.promo);
-    onNotify(`Promo ${data.promo.code} applied.`);
+    if (res.isMissingEndpoint) {
+      if (code === 'SELAM10' && subtotalEtb >= 1000) {
+        setAppliedPromo({ code: 'SELAM10', discount_type: 'percent', discount_value: 10 });
+        onNotify('Promo SELAM10 (10% off) applied.');
+        return;
+      }
+      if (code === 'ADDISFREE') {
+        setAppliedPromo({ code: 'ADDISFREE', discount_type: 'shipping', discount_value: 0 });
+        onNotify('Promo ADDISFREE (Free Shipping) applied.');
+        return;
+      }
+      if (code === 'ETHIO5') {
+        setAppliedPromo({ code: 'ETHIO5', discount_type: 'percent', discount_value: 5 });
+        onNotify('Promo ETHIO5 (5% off) applied.');
+        return;
+      }
+    }
+    onNotify(res.data?.error || res.error || 'Invalid promo code.');
   }
 
   async function handleSaveCartReminder() {
     if (!saveContact.trim() || items.length === 0) return;
-    const res = await fetch('/api/abandoned-carts', {
+    const { safeFetchJson } = await import('../lib/safeFetch');
+    const res = await safeFetchJson('/api/abandoned-carts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -171,10 +193,23 @@ export function CartDrawer({
         totalEtb,
       }),
     });
-    if (res.ok) {
-      setSaveContact('');
-      onNotify('Cart saved. We will send a WhatsApp or email reminder if needed.');
+    if (!res.ok) {
+      try {
+        localStorage.setItem(
+          'ethiofindit_saved_cart_reminder',
+          JSON.stringify({
+            contact: saveContact.trim(),
+            totalEtb,
+            savedAt: new Date().toISOString(),
+            items: items.map((i) => ({ id: i.product.id, title: i.product.title, qty: i.quantity })),
+          }),
+        );
+      } catch {
+        // ignore
+      }
     }
+    setSaveContact('');
+    onNotify('Cart saved locally. Complete checkout anytime with Telebirr/CBE Escrow.');
   }
 
   async function handleCheckout(e: React.FormEvent) {
@@ -221,7 +256,8 @@ export function CartDrawer({
           })),
         });
       } else {
-        const res = await fetch('/api/orders', {
+        const { safeFetchJson } = await import('../lib/safeFetch');
+        const res = await safeFetchJson<{ order?: Order; error?: string }>('/api/orders', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -249,13 +285,11 @@ export function CartDrawer({
             })),
           }),
         });
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-          const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data.error || 'Checkout failed. Please review your details.');
+        if (res.isJson) {
+          if (!res.ok || !res.data?.order) {
+            throw new Error(res.data?.error || res.error || 'Checkout failed. Please review your details.');
           }
-          createdOrder = data.order as Order;
+          createdOrder = res.data.order;
         } else {
           // Static host fallback (save to Firestore if Firebase user exists)
           const nowIso = new Date().toISOString();
@@ -385,14 +419,15 @@ export function CartDrawer({
                         : `Order ${confirmedOrder.order_number} Confirmed`}
                   </span>
                 </div>
-                <p className="text-xs text-[#384A32]">
+                <p className="text-xs text-[#384A32] leading-relaxed">
                   Order Status: <strong>{confirmedOrder.order_status}</strong> · Payment:{' '}
-                  <strong>{confirmedOrder.payment_status.replace('_', ' ')}</strong> · Settlement Hold:{' '}
-                  <strong className="uppercase">{confirmedOrder.escrow_status || 'pending'}</strong>
-                  {confirmedOrder.payment_reference ? (
+                  <strong>{confirmedOrder.payment_status.replace(/_/g, ' ')}</strong> · Escrow:{' '}
+                  <strong className="uppercase">{(confirmedOrder.escrow_status || 'pending_payment').replace(/_/g, ' ')}</strong>
+                  {(confirmedOrder.telebirr_cbe_ref || confirmedOrder.payment_reference) ? (
                     <>
                       {' '}
-                      · Ref: <strong className="font-mono">{confirmedOrder.payment_reference}</strong>
+                      · Telebirr/CBE Ref:{' '}
+                      <strong className="font-mono">{confirmedOrder.telebirr_cbe_ref || confirmedOrder.payment_reference}</strong>
                     </>
                   ) : null}
                 </p>

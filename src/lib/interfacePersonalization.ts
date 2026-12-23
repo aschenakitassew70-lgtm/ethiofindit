@@ -362,15 +362,17 @@ export async function saveUserInterfacePreferences(
     localStorage.setItem(STORAGE_KEY, serialized);
     if (userId) {
       localStorage.setItem(`${STORAGE_KEY}_${userId}`, serialized);
-      // Also persist to backend profile
-      await fetch('/api/user/interface-preferences', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-id': String(userId),
-        },
-        body: JSON.stringify(prefs),
-      }).catch(() => {});
+      const { isStaticApiOffline, safeFetchJson } = await import('./safeFetch');
+      if (!isStaticApiOffline()) {
+        await safeFetchJson('/api/user/interface-preferences', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-id': String(userId),
+          },
+          body: JSON.stringify(prefs),
+        });
+      }
     }
   } catch {
     // Storage fail safe

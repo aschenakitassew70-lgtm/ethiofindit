@@ -200,6 +200,7 @@ export interface CatalogFilterCriteria {
   searchQuery?: string;
   selectedCategory?: string;
   cityFilter?: string;
+  countryFilter?: string;
   conditionFilter?: string;
   minPriceEtb?: string;
   maxPriceEtb?: string;
@@ -216,6 +217,7 @@ function matchesCriteria(product: Product, filters: CatalogFilterCriteria): bool
       product.category_name,
       product.category_slug,
       product.city,
+      product.country,
       product.seller_name,
       product.description,
     ]
@@ -233,6 +235,11 @@ function matchesCriteria(product: Product, filters: CatalogFilterCriteria): bool
 
   const city = (filters.cityFilter || 'All').trim();
   if (city && city !== 'All' && (product.city || '').toLowerCase() !== city.toLowerCase()) {
+    return false;
+  }
+
+  const country = (filters.countryFilter || 'All').trim();
+  if (country && country !== 'All' && (product.country || 'Ethiopia').toLowerCase() !== country.toLowerCase()) {
     return false;
   }
 

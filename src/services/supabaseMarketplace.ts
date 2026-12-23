@@ -1,13 +1,15 @@
 import { compressListingImage, type CompressedImageResult } from '../lib/imageCompression';
+import { resolveProductFallbackImage } from '../lib/listingImageFallback';
 import {
   getSupabaseConfigError,
   isSupabaseConfigured,
-  LISTING_IMAGE_FALLBACK,
   normalizeEthiopianPhoneE164,
   supabase,
   SUPABASE_STORAGE_BUCKET,
+  type EscrowState,
   type ListingConditionCode,
   type ListingStructuredAttributes,
+  type SupabaseEscrowTransactionRow,
   type SupabaseListingRow,
   type SupabaseOrderRow,
   type SupabaseProfileRow,
@@ -81,7 +83,12 @@ export function mapSupabaseProfileToUser(profile: SupabaseProfileRow, emailFallb
 export function mapSupabaseListingToProduct(row: SupabaseListingRow): Product {
   const numId = Number(row.numeric_id) || uuidToNumericId(row.id);
   const imgs = Array.isArray(row.images) ? row.images.filter((u) => typeof u === 'string' && u.trim()) : [];
-  const primaryImage = imgs[0] || LISTING_IMAGE_FALLBACK;
+  const primaryImage = resolveProductFallbackImage({
+    image_url: imgs[0],
+    title: row.title,
+    category_slug: row.category_slug,
+    subcategory: row.subcategory,
+  });
   const attrsObj = (row.attributes && typeof row.attributes === 'object' ? row.attributes : {}) as Record<string, unknown>;
   const attrsStringMap: Record<string, string> = {};
   for (const [k, v] of Object.entries(attrsObj)) {
@@ -183,6 +190,9 @@ export function mapSupabaseOrderToOrder(row: SupabaseOrderRow): Order {
     payment_reference: row.payment_reference || '',
     payment_status: row.payment_status || 'pending',
     order_status: row.order_status || 'pending',
+    escrow_status: (row.escrow_status as Order['escrow_status']) || 'pending_payment',
+    telebirr_cbe_ref: row.telebirr_cbe_ref || row.payment_reference || '',
+    escrow_note: row.escrow_note || '',
     created_at: row.created_at,
     items: items.map((it, idx) => ({
       id: idx + 1,
@@ -845,6 +855,11 @@ export async function createSupabaseOrder(input: CreateSupabaseOrderInput): Prom
   const { data: userRes } = await sb.auth.getUser();
   const orderCode = generateOrderCode();
   const normalizedPhone = normalizeEthiopianPhoneE164(input.buyerPhone) || input.buyerPhone.trim();
+  const paymentRef = (input.paymentReference || '').trim();
+  const isPrepaidWithRef =
+    Boolean(paymentRef) &&
+    ['telebirr', 'cbe_birr', 'cbe', 'bank_transfer', 'chapa'].includes((input.paymentMethod || '').toLowerCase());
+  const initialEscrowState: EscrowState = isPrepaidWithRef ? 'funds_held' : 'pending_payment';
 
   const payload = {
     order_code: orderCode,
@@ -861,9 +876,9 @@ export async function createSupabaseOrder(input: CreateSupabaseOrderInput): Prom
     shipping_fee_etb: Number(input.shippingFeeEtb || 0),
     total_etb: Number(input.totalEtb || 0),
     payment_method: input.paymentMethod || 'cod',
-    payment_reference: (input.paymentReference || '').trim(),
-    payment_status: input.paymentMethod === 'cod' ? 'cod_pending' : 'pending_verification',
-    order_status: 'pending',
+    payment_reference: paymentRef,
+    payment_status: input.paymentMethod === 'cod' ? 'cod_pending' : isPrepaidWithRef ? 'held_in_escrow' : 'pending_verification',
+    order_status: isPrepaidWithRef ? 'processing' : 'pending',
     items: input.items,
   };
 
@@ -871,7 +886,88 @@ export async function createSupabaseOrder(input: CreateSupabaseOrderInput): Prom
   if (error) {
     throw new Error(formatSupabaseError(error, 'Failed to save order. Please try again.'));
   }
-  return mapSupabaseOrderToOrder(data as SupabaseOrderRow);
+  const orderRow = data as SupabaseOrderRow;
+
+  // Record express tracking copy in guest_orders + initialize escrow_transactions state machine
+  let guestOrderId: string | null = null;
+  try {
+    const guestInsert = await sb
+      .from('guest_orders')
+      .insert({
+        order_id: orderRow.id,
+        order_code: orderCode,
+        buyer_name: payload.buyer_name,
+        buyer_phone: payload.buyer_phone,
+        buyer_email: payload.buyer_email,
+        delivery_city: payload.delivery_city,
+        delivery_country: payload.delivery_country,
+        delivery_address: payload.delivery_address,
+        shipping_method: payload.shipping_method,
+        currency: payload.currency,
+        subtotal_etb: payload.subtotal_etb,
+        shipping_fee_etb: payload.shipping_fee_etb,
+        total_etb: payload.total_etb,
+        payment_method: payload.payment_method,
+        payment_reference: paymentRef,
+        escrow_status: initialEscrowState,
+        items: payload.items,
+      })
+      .select('id')
+      .single();
+    if (guestInsert.data && typeof guestInsert.data.id === 'string') {
+      guestOrderId = guestInsert.data.id;
+    }
+  } catch (err) {
+    console.warn('guest_orders ledger sync skipped:', err);
+  }
+
+  try {
+    await sb.from('escrow_transactions').insert({
+      order_code: orderCode,
+      order_id: orderRow.id,
+      guest_order_id: guestOrderId,
+      buyer_id: userRes.user?.id || null,
+      amount_etb: payload.total_etb,
+      currency: payload.currency,
+      payment_method: payload.payment_method,
+      telebirr_cbe_ref: paymentRef,
+      status: initialEscrowState,
+      status_note: isPrepaidWithRef
+        ? `Funds held with ${payload.payment_method.toUpperCase()} Ref ${paymentRef}`
+        : 'Awaiting Telebirr / CBE Birr deposit or COD handoff',
+    });
+  } catch (err) {
+    console.warn('escrow_transactions sync skipped:', err);
+  }
+
+  return mapSupabaseOrderToOrder({
+    ...orderRow,
+    escrow_status: initialEscrowState,
+    telebirr_cbe_ref: paymentRef,
+  });
+}
+
+export async function updateSupabaseEscrowState(
+  orderCode: string,
+  nextStatus: EscrowState,
+  note = '',
+): Promise<SupabaseEscrowTransactionRow | null> {
+  const sb = assertSupabase();
+  const cleanCode = orderCode.trim().toUpperCase();
+  const { data, error } = await sb
+    .from('escrow_transactions')
+    .update({
+      status: nextStatus,
+      ...(note ? { status_note: note } : {}),
+    })
+    .eq('order_code', cleanCode)
+    .select('*')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Could not update escrow state.'));
+  }
+  return (data as SupabaseEscrowTransactionRow) || null;
 }
 
 export async function fetchSupabaseOrdersForCurrentUser(): Promise<Order[]> {
@@ -879,18 +975,54 @@ export async function fetchSupabaseOrdersForCurrentUser(): Promise<Order[]> {
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes.user) return [];
 
-  const { data, error } = await supabase
-    .from('orders')
-    .select('*')
-    .eq('buyer_id', userRes.user.id)
-    .order('created_at', { ascending: false })
-    .limit(50);
+  const [ordersRes, escrowRes] = await Promise.all([
+    supabase
+      .from('orders')
+      .select('*')
+      .eq('buyer_id', userRes.user.id)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('escrow_transactions')
+      .select('order_code, status, telebirr_cbe_ref, status_note')
+      .eq('buyer_id', userRes.user.id)
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
 
-  if (error) {
-    console.warn('Supabase user orders query warning:', error.message);
+  if (ordersRes.error) {
+    console.warn('Supabase user orders query warning:', ordersRes.error.message);
     return [];
   }
-  return ((data || []) as SupabaseOrderRow[]).map(mapSupabaseOrderToOrder);
+
+  const escrowByCode = new Map<string, { status: string; ref: string; note: string }>();
+  if (!escrowRes.error && Array.isArray(escrowRes.data)) {
+    for (const row of escrowRes.data as Array<{
+      order_code: string;
+      status: string;
+      telebirr_cbe_ref?: string | null;
+      status_note?: string | null;
+    }>) {
+      const key = String(row.order_code || '').toUpperCase();
+      if (key && !escrowByCode.has(key)) {
+        escrowByCode.set(key, {
+          status: row.status,
+          ref: row.telebirr_cbe_ref || '',
+          note: row.status_note || '',
+        });
+      }
+    }
+  }
+
+  return ((ordersRes.data || []) as SupabaseOrderRow[]).map((row) => {
+    const esc = escrowByCode.get(String(row.order_code || '').toUpperCase());
+    return mapSupabaseOrderToOrder({
+      ...row,
+      escrow_status: esc?.status || row.escrow_status,
+      telebirr_cbe_ref: esc?.ref || row.payment_reference,
+      escrow_note: esc?.note || '',
+    });
+  });
 }
 
 export async function trackSupabaseGuestOrder(

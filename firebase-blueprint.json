@@ -4591,6 +4591,205 @@
         "detected_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["opp_uid", "listing_uid", "opportunity_type", "title", "asking_price_etb", "visibility_status", "detected_at"]
+    },
+    "WealthEmpireMeta": {
+      "title": "WealthEmpireMeta",
+      "description": "Owner-only Child 6 sequence counter and legal identity verification record",
+      "type": "object",
+      "properties": {
+        "meta_id": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "next_seq_num": { "type": "number" },
+        "owner_legal_name": { "type": "string", "maxLength": 160 },
+        "owner_id_verified": { "type": "boolean" },
+        "owner_id_verification_note": { "type": "string", "maxLength": 600 },
+        "owner_id_verified_at": { "type": "string", "maxLength": 64 },
+        "operating_scope": { "type": "string", "maxLength": 40 },
+        "guardian_paused": { "type": "boolean" },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["meta_id", "updated_at"]
+    },
+    "WealthEmpireAsset": {
+      "title": "WealthEmpireAsset",
+      "description": "Owner-only permanent sequential numbered asset record (001, 002, ...) covering 29+ legal, financial, and Ethiopian leasehold fields",
+      "type": "object",
+      "properties": {
+        "asset_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "seq_num": { "type": "number" },
+        "asset_number": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "asset_name": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "asset_category": { "type": "string", "enum": ["land_development", "buildings_apartments", "commercial_property", "agricultural_asset", "business_ownership", "vehicles_equipment", "financial_investment", "digital_ip", "other_verified"] },
+        "workflow_stage": { "type": "string", "enum": ["DISCOVERED", "RESEARCHED", "VERIFIED", "VALUED", "APPROVED", "PURCHASED", "REGISTERED", "DOCUMENTED", "MANAGED"] },
+        "is_acquired": { "type": "boolean" },
+        "is_free_acquisition": { "type": "boolean" },
+        "is_income_generating": { "type": "boolean" },
+        "is_disposed": { "type": "boolean" },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 120 },
+        "exact_location": { "type": "string", "maxLength": 300 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "coord_verified": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 1500 },
+        "land_area": { "type": "string", "maxLength": 80 },
+        "building_area": { "type": "string", "maxLength": 80 },
+        "purchase_price": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "exchange_rate_to_usd": { "type": "number" },
+        "acquisition_date": { "type": "string", "maxLength": 32 },
+        "seller_identity": { "type": "string", "maxLength": 300 },
+        "previous_ownership": { "type": "string", "maxLength": 300 },
+        "legal_owner": { "type": "string", "maxLength": 180 },
+        "ownership_pct": { "type": "number" },
+        "ownership_type": { "type": "string", "maxLength": 160 },
+        "ethiopia_right_class": { "type": "string", "enum": ["not_ethiopia", "leasehold_land_use_only", "private_building_on_leasehold", "building_and_leasehold_verified", "non_land_asset"] },
+        "company_vs_beneficial_note": { "type": "string", "maxLength": 400 },
+        "registration_ref": { "type": "string", "maxLength": 160 },
+        "title_status": { "type": "string", "maxLength": 120 },
+        "supporting_docs_summary": { "type": "string", "maxLength": 500 },
+        "media_summary": { "type": "string", "maxLength": 400 },
+        "inspection_report_note": { "type": "string", "maxLength": 500 },
+        "independent_valuation_usd": { "type": "number" },
+        "taxes_fees_costs_usd": { "type": "number" },
+        "maintenance_obligations": { "type": "string", "maxLength": 400 },
+        "monthly_income_usd": { "type": "number" },
+        "outstanding_liabilities_usd": { "type": "number" },
+        "insurance_info": { "type": "string", "maxLength": 300 },
+        "legal_restrictions": { "type": "string", "maxLength": 400 },
+        "current_market_value_usd": { "type": "number" },
+        "estimated_net_equity_usd": { "type": "number" },
+        "expected_annual_return_pct": { "type": "number" },
+        "verification_history": { "type": "string", "maxLength": 600 },
+        "next_action": { "type": "string", "maxLength": 300 },
+        "owner_authorized": { "type": "boolean" },
+        "owner_authorized_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["asset_uid", "seq_num", "asset_number", "asset_name", "asset_category", "workflow_stage", "is_acquired", "legal_owner", "updated_at"]
+    },
+    "WealthEmpireOpportunity": {
+      "title": "WealthEmpireOpportunity",
+      "description": "Global opportunity discovery record with 9-dimension income metrics and strict source attribution",
+      "type": "object",
+      "properties": {
+        "opp_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "asset_category": { "type": "string", "enum": ["land_development", "buildings_apartments", "commercial_property", "agricultural_asset", "business_ownership", "vehicles_equipment", "financial_investment", "digital_ip", "other_verified"] },
+        "cost_tier": { "type": "string", "enum": ["free", "low_cost", "premium"] },
+        "workflow_stage": { "type": "string", "enum": ["DISCOVERED", "RESEARCHED", "VERIFIED", "VALUED", "APPROVED", "PURCHASED", "REGISTERED", "DOCUMENTED", "MANAGED"] },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 100 },
+        "exact_location": { "type": "string", "maxLength": 260 },
+        "source_name": { "type": "string", "maxLength": 160 },
+        "source_url": { "type": "string", "maxLength": 500 },
+        "discovered_date": { "type": "string", "maxLength": 32 },
+        "asking_price_usd": { "type": "number" },
+        "initial_capital_usd": { "type": "number" },
+        "operating_expenses_monthly_usd": { "type": "number" },
+        "revenue_potential_monthly_usd": { "type": "number" },
+        "expected_profit_monthly_usd": { "type": "number" },
+        "time_to_first_revenue": { "type": "string", "maxLength": 80 },
+        "risks_summary": { "type": "string", "maxLength": 600 },
+        "legal_requirements": { "type": "string", "maxLength": 600 },
+        "capital_recovery_months": { "type": "number" },
+        "reinvestment_potential": { "type": "string", "maxLength": 400 },
+        "ethiopia_right_note": { "type": "string", "maxLength": 260 },
+        "owner_authorized": { "type": "boolean" },
+        "owner_authorized_at": { "type": "string", "maxLength": 64 },
+        "promoted_asset_number": { "type": "string", "maxLength": 16 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["opp_uid", "title", "asset_category", "cost_tier", "workflow_stage", "source_name", "discovered_date", "updated_at"]
+    },
+    "WealthEmpireIncomeEntry": {
+      "title": "WealthEmpireIncomeEntry",
+      "description": "Strict money-generating ledger separating realized received money from projected income and expenses",
+      "type": "object",
+      "properties": {
+        "entry_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "asset_number": { "type": "string", "maxLength": 16 },
+        "entry_type": { "type": "string", "enum": ["realized_received", "confirmed_unpaid", "projected_estimate", "operating_expense", "invested_capital"] },
+        "label": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "source_or_tenant": { "type": "string", "maxLength": 160 },
+        "amount_usd": { "type": "number" },
+        "original_currency": { "type": "string", "maxLength": 10 },
+        "entry_date": { "type": "string", "maxLength": 32 },
+        "evidence_ref": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["entry_uid", "entry_type", "label", "amount_usd", "entry_date", "created_at"]
+    },
+    "WealthEmpireDocument": {
+      "title": "WealthEmpireDocument",
+      "description": "Metadata registry for PROPERTY & ASSETS permanent folder structure (zero binary blobs)",
+      "type": "object",
+      "properties": {
+        "doc_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "asset_number": { "type": "string", "maxLength": 16 },
+        "root_folder": { "type": "string", "maxLength": 80 },
+        "subfolder_name": { "type": "string", "maxLength": 100 },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "doc_type": { "type": "string", "maxLength": 80 },
+        "verification_status": { "type": "string", "enum": ["pending_verification", "verified_original", "lawyer_reviewed", "rejected"] },
+        "sha256_hash": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 160 },
+        "doc_date": { "type": "string", "maxLength": 32 },
+        "version_number": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["doc_uid", "root_folder", "subfolder_name", "filename", "verification_status", "created_at"]
+    },
+    "WealthEmpireAuditLog": {
+      "title": "WealthEmpireAuditLog",
+      "description": "Owner-only chronological acquisition, verification, and authorization trail",
+      "type": "object",
+      "properties": {
+        "log_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "action_type": { "type": "string", "maxLength": 80 },
+        "target_ref": { "type": "string", "maxLength": 96 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "actor_email": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["log_uid", "action_type", "summary", "created_at"]
+    },
+    "EcosystemRecord": {
+      "title": "EcosystemRecord",
+      "description": "Owner-private unified record for Child 6 Zero-Capital/Fund phases and Children 8 to Infinity specialized operations",
+      "type": "object",
+      "properties": {
+        "record_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "domain": { "type": "string", "enum": ["zero_cap_property", "acquisition_fund", "treasury_ledger", "trade_opp", "infra_project", "ip_asset", "distribution_lead", "rd_concept", "enterprise_venture", "risk_alert", "custom_child", "owner_task", "approval_request"] },
+        "child_id": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "maxLength": 64 },
+        "amount_usd": { "type": "number" },
+        "cost_usd": { "type": "number" },
+        "is_realized_cash": { "type": "boolean" },
+        "eliminated_intercompany": { "type": "boolean" },
+        "category": { "type": "string", "maxLength": 80 },
+        "counterparty": { "type": "string", "maxLength": 160 },
+        "source_name": { "type": "string", "maxLength": 160 },
+        "source_url": { "type": "string", "maxLength": 500 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "fx_rate": { "type": "number" },
+        "evidence_ref": { "type": "string", "maxLength": 200 },
+        "risk_level": { "type": "string", "maxLength": 24 },
+        "mission": { "type": "string", "maxLength": 500 },
+        "responsibilities": { "type": "string", "maxLength": 600 },
+        "kpi_target": { "type": "string", "maxLength": 200 },
+        "budget_cap_usd": { "type": "number" },
+        "permissions_note": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "next_action": { "type": "string", "maxLength": 300 },
+        "scheduled_for": { "type": "string", "maxLength": 32 },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["record_uid", "domain", "child_id", "title", "status", "created_at", "updated_at"]
     }
   },
   "firestore": {
@@ -5049,6 +5248,34 @@
     "/motorcycle_opportunities/{opp_uid}": {
       "schema": "MotorcycleOpportunity",
       "description": "Transparent motorcycle market opportunities, Arba Minch matches, and spare-parts cross-sell insights"
+    },
+    "/wealth_empire_meta/{meta_id}": {
+      "schema": "WealthEmpireMeta",
+      "description": "Owner-private sequential asset ID counter and legal ID verification record for Child 6"
+    },
+    "/wealth_empire_assets/{asset_uid}": {
+      "schema": "WealthEmpireAsset",
+      "description": "Owner-private permanent numbered asset register (001, 002, ...) for FINDIT Personal Wealth & Asset Empire"
+    },
+    "/wealth_empire_opportunities/{opp_uid}": {
+      "schema": "WealthEmpireOpportunity",
+      "description": "Owner-private global opportunity discovery pipeline for Child 6"
+    },
+    "/wealth_empire_income_ledger/{entry_uid}": {
+      "schema": "WealthEmpireIncomeEntry",
+      "description": "Owner-private income ledger strictly separating realized received cash from projected estimates"
+    },
+    "/wealth_empire_documents/{doc_uid}": {
+      "schema": "WealthEmpireDocument",
+      "description": "Owner-private PROPERTY & ASSETS folder vault document metadata and SHA-256 checksums"
+    },
+    "/wealth_empire_audit_log/{log_uid}": {
+      "schema": "WealthEmpireAuditLog",
+      "description": "Owner-private chronological authorization and verification audit log"
+    },
+    "/ecosystem_records/{record_uid}": {
+      "schema": "EcosystemRecord",
+      "description": "Owner-private records for Child 6 Zero-Capital/Fund phases and Children 8 to Infinity"
     }
   }
 }

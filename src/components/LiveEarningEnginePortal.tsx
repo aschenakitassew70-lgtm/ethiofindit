@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface LiveEarningPortalProps {
   open: boolean;
@@ -56,13 +57,17 @@ export function LiveEarningEnginePortal({
   const fetchOverview = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/live-earning/overview');
-      if (res.ok) {
-        const data = await res.json();
-        setOverview(data);
+      const res = await safeFetchJson<{
+        scouts: Array<any>;
+        matches: Array<any>;
+        archLeads: Array<any>;
+        offers: Array<any>;
+        ledger: Array<any>;
+        summary: { pendingRevenueEtb: number; expectedRevenueEtb: number; verifiedReceivedRevenueEtb: number; scoutsCount: number; archLeadsCount: number };
+      }>('/api/live-earning/overview');
+      if (res.ok && res.data) {
+        setOverview(res.data);
       }
-    } catch {
-      // Fallback
     } finally {
       setLoading(false);
     }
@@ -88,19 +93,17 @@ export function LiveEarningEnginePortal({
   const handleCreateScout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newScoutTitle.trim()) return;
-    try {
-      const res = await fetch('/api/live-earning/scouts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: newScoutTitle, budgetEtb: Number(newScoutBudget) }),
-      });
-      if (res.ok) {
-        setNewScoutTitle('');
-        onNotify('Demand scout added successfully.');
-        fetchOverview();
-      }
-    } catch {
-      onNotify('Failed to add demand scout.');
+    const res = await safeFetchJson('/api/live-earning/scouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: newScoutTitle, budgetEtb: Number(newScoutBudget) }),
+    });
+    if (res.ok) {
+      setNewScoutTitle('');
+      onNotify('Demand scout added successfully.');
+      fetchOverview();
+    } else {
+      onNotify(res.isMissingEndpoint ? 'Live Earning API offline on static cloud mode (coming soon).' : res.error || 'Failed to add demand scout.');
     }
   };
 

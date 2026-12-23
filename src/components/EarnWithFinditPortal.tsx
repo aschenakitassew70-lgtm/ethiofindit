@@ -21,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatMoney, getSafeImageUrl } from '../lib/i18n';
+import { safeFetchJson } from '../lib/safeFetch';
 import {
   syncAdvertisingApplicationToCloud,
   syncAdvertisingPackageToCloud,
@@ -230,115 +231,152 @@ export function EarnWithFinditPortal({
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
-    try {
-      const qs = new URLSearchParams();
-      if (onlyRewarded) qs.set('rewarded', '1');
-      if (searchQ.trim()) qs.set('q', searchQ.trim());
-      const res = await fetch(`/api/earn-with-findit/catalog?${qs.toString()}`);
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.products)) {
-        setCatalog(data.products);
-        if (data.stats) setCatalogStats(data.stats);
-      }
-    } catch {
-      // keep empty
-    } finally {
-      setLoadingCatalog(false);
+    const qs = new URLSearchParams();
+    if (onlyRewarded) qs.set('rewarded', '1');
+    if (searchQ.trim()) qs.set('q', searchQ.trim());
+    const res = await safeFetchJson<{ products?: EarnCatalogProduct[]; stats?: typeof catalogStats }>(
+      `/api/earn-with-findit/catalog?${qs.toString()}`,
+    );
+    if (res.ok && res.data && Array.isArray(res.data.products)) {
+      setCatalog(res.data.products);
+      if (res.data.stats) setCatalogStats(res.data.stats);
+    } else {
+      const qLower = searchQ.trim().toLowerCase();
+      const mapped = products
+        .filter((p) => {
+          if (onlyRewarded && !(Number(p.referral_reward_etb || 0) > 0)) return false;
+          if (qLower && !`${p.title} ${p.category_slug} ${p.city} ${p.seller_name}`.toLowerCase().includes(qLower)) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 60)
+        .map<EarnCatalogProduct>((p) => {
+          const rewardEtb = Number(p.referral_reward_etb || Math.round(Number(p.price_etb || 0) * 0.03));
+          const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ethiofindit.com';
+          const refUrl = `${origin}/?product=${encodeURIComponent(p.slug || String(p.id))}`;
+          return {
+            id: p.id,
+            slug: p.slug,
+            sku: p.sku,
+            title: p.title,
+            title_am: p.title_am,
+            brand: p.brand,
+            category_slug: p.category_slug,
+            category_name: p.category_name,
+            price_etb: Number(p.price_etb || 0),
+            stock: Number(p.stock || 0),
+            condition: p.condition || 'new',
+            city: p.city || 'Addis Ababa',
+            image_url: getSafeImageUrl(p.image_url),
+            seller_id: p.seller_id,
+            seller_name: p.seller_name,
+            seller_verified: Boolean(p.seller_verified),
+            claims_verified: Boolean(p.claims_verified),
+            referral_reward_etb: rewardEtb,
+            referral_funded_etb: Number(p.referral_funded_etb || 0),
+            referral_enabled: Boolean(p.referral_enabled ?? true),
+            promoter_share_etb: Math.round(rewardEtb * 0.8),
+            findit_share_etb: Math.round(rewardEtb * 0.2),
+            direct_share_url: refUrl,
+            whatsapp_share_url: `https://wa.me/?text=${encodeURIComponent(`${p.title} — ${refUrl}`)}`,
+            telegram_share_url: `https://t.me/share/url?url=${encodeURIComponent(refUrl)}&text=${encodeURIComponent(p.title)}`,
+          };
+        });
+      setCatalog(mapped);
+      setCatalogStats({
+        totalProducts: products.length,
+        rewardedProducts: mapped.filter((m) => m.referral_reward_etb > 0).length,
+        paidOrdersCount: 0,
+        totalVerifiedEtb: 0,
+      });
     }
-  }, [onlyRewarded, searchQ]);
+    setLoadingCatalog(false);
+  }, [onlyRewarded, searchQ, products]);
 
   const loadPromoterDashboard = useCallback(async () => {
     if (!authToken) return;
     setLoadingPromoter(true);
-    try {
-      const res = await fetch('/api/earn-with-findit/my-dashboard', {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const data = await res.json();
-      if (res.ok && data.summary) {
-        setPromoterData(data);
-      }
-    } catch {
-      // keep existing state on transient network error
-    } finally {
-      setLoadingPromoter(false);
+    const res = await safeFetchJson<{
+      summary: { totalClicks: number; pendingCommissionEtb: number; owedCommissionEtb: number; paidCommissionEtb: number; pendingWithdrawEtb: number };
+      links: Array<Record<string, unknown>>;
+      commissions: Array<Record<string, unknown>>;
+      payouts: Array<Record<string, unknown>>;
+    }>('/api/earn-with-findit/my-dashboard', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok && res.data?.summary) {
+      setPromoterData(res.data);
     }
+    setLoadingPromoter(false);
   }, [authToken]);
 
   const loadSellerOrders = useCallback(async () => {
     if (!authToken || (user?.role !== 'seller' && user?.role !== 'admin')) return;
-    try {
-      const [ordersRes, agrRes] = await Promise.all([
-        fetch('/api/earn-with-findit/seller/orders', { headers: { Authorization: `Bearer ${authToken}` } }),
-        fetch('/api/earn-with-findit/seller/agreements', { headers: { Authorization: `Bearer ${authToken}` } }),
-      ]);
-      const ordersData = await ordersRes.json();
-      if (ordersRes.ok && Array.isArray(ordersData.commissions)) {
-        setSellerOrders(ordersData.commissions);
-      }
-      const agrData = await agrRes.json();
-      if (agrRes.ok && Array.isArray(agrData.agreements)) {
-        setSellerAgreements(agrData.agreements);
-      }
-    } catch {
-      // ignore
+    const [ordersRes, agrRes] = await Promise.all([
+      safeFetchJson<{ commissions?: Array<Record<string, unknown>> }>('/api/earn-with-findit/seller/orders', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+      safeFetchJson<{ agreements?: Array<Record<string, unknown>> }>('/api/earn-with-findit/seller/agreements', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+    ]);
+    if (ordersRes.ok && Array.isArray(ordersRes.data?.commissions)) {
+      setSellerOrders(ordersRes.data.commissions);
+    }
+    if (agrRes.ok && Array.isArray(agrRes.data?.agreements)) {
+      setSellerAgreements(agrRes.data.agreements);
     }
   }, [authToken, user?.role]);
 
   const loadAdvertisingData = useCallback(async () => {
     setLoadingAds(true);
-    try {
-      const res = await fetch('/api/earn-with-findit/advertising/packages');
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.packages)) {
-        setAdPackages(data.packages);
-        if (data.packages.length > 0 && !data.packages.some((p: Record<string, unknown>) => p.slug === adForm.packageSlug)) {
-          setAdForm((f) => ({ ...f, packageSlug: String(data.packages[0].slug || 'growth') }));
-        }
+    const res = await safeFetchJson<{ packages?: Array<Record<string, unknown>> }>('/api/earn-with-findit/advertising/packages');
+    if (res.ok && Array.isArray(res.data?.packages)) {
+      const pkgs = res.data.packages;
+      setAdPackages(pkgs);
+      if (pkgs.length > 0 && !pkgs.some((p) => p.slug === adForm.packageSlug)) {
+        setAdForm((f) => ({ ...f, packageSlug: String(pkgs[0].slug || 'growth') }));
       }
-      if (authToken && user?.role === 'admin') {
-        const adminAdRes = await fetch('/api/earn-with-findit/admin/advertising', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        const adminAdData = await adminAdRes.json();
-        if (adminAdRes.ok) {
-          if (Array.isArray(adminAdData.packages)) setAdPackages(adminAdData.packages);
-          if (Array.isArray(adminAdData.applications)) setAdApplications(adminAdData.applications);
-        }
-      }
-    } catch {
-      // ignore
-    } finally {
-      setLoadingAds(false);
     }
+    if (authToken && user?.role === 'admin') {
+      const adminAdRes = await safeFetchJson<{
+        packages?: Array<Record<string, unknown>>;
+        applications?: Array<Record<string, unknown>>;
+      }>('/api/earn-with-findit/admin/advertising', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (adminAdRes.ok && adminAdRes.data) {
+        if (Array.isArray(adminAdRes.data.packages)) setAdPackages(adminAdRes.data.packages);
+        if (Array.isArray(adminAdRes.data.applications)) setAdApplications(adminAdRes.data.applications);
+      }
+    }
+    setLoadingAds(false);
   }, [authToken, user?.role, adForm.packageSlug]);
 
   const loadAdminDashboard = useCallback(async () => {
     if (!authToken || user?.role !== 'admin') return;
     setLoadingAdmin(true);
-    try {
-      const [dashRes, tasksRes, outreachRes] = await Promise.all([
-        fetch('/api/earn-with-findit/admin/dashboard', { headers: { Authorization: `Bearer ${authToken}` } }),
-        fetch('/api/earn-with-findit/admin/daily-tasks', { headers: { Authorization: `Bearer ${authToken}` } }),
-        fetch('/api/earn-with-findit/admin/outreach-queue', { headers: { Authorization: `Bearer ${authToken}` } }),
-      ]);
-      const data = await dashRes.json();
-      if (dashRes.ok && data.kpis) {
-        setAdminDash(data);
-      }
-      const tasksData = await tasksRes.json();
-      if (tasksRes.ok && Array.isArray(tasksData.tasks)) {
-        setDailyTasks(tasksData.tasks);
-      }
-      const outreachData = await outreachRes.json();
-      if (outreachRes.ok && Array.isArray(outreachData.drafts)) {
-        setOutreachQueue(outreachData.drafts);
-      }
-    } catch {
-      // keep existing admin state on transient network error
-    } finally {
-      setLoadingAdmin(false);
-    }
+    const [dashRes, tasksRes, outreachRes] = await Promise.all([
+      safeFetchJson<{
+        kpis: Record<string, number>;
+        revenueBySource?: Array<{ source: string; total_etb: number; entries: number }>;
+        commissions: Array<Record<string, unknown>>;
+        payoutRequests: Array<Record<string, unknown>>;
+        agreements?: Array<Record<string, unknown>>;
+        fraudEvents: Array<Record<string, unknown>>;
+      }>('/api/earn-with-findit/admin/dashboard', { headers: { Authorization: `Bearer ${authToken}` } }),
+      safeFetchJson<{ tasks?: Array<Record<string, unknown>> }>('/api/earn-with-findit/admin/daily-tasks', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+      safeFetchJson<{ drafts?: Array<Record<string, unknown>> }>('/api/earn-with-findit/admin/outreach-queue', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+    ]);
+    if (dashRes.ok && dashRes.data?.kpis) setAdminDash(dashRes.data);
+    if (tasksRes.ok && Array.isArray(tasksRes.data?.tasks)) setDailyTasks(tasksRes.data.tasks);
+    if (outreachRes.ok && Array.isArray(outreachRes.data?.drafts)) setOutreachQueue(outreachRes.data.drafts);
+    setLoadingAdmin(false);
   }, [authToken, user?.role]);
 
   useEffect(() => {

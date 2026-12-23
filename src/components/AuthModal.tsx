@@ -31,6 +31,8 @@ import {
 import { useEffect, useState } from 'react';
 import { auth } from '../lib/firebase';
 import { ADMIN_PHONE_LOCAL, formatMoney, SUPPORT_EMAIL, SUPPORT_PHONE } from '../lib/i18n';
+import { formatEscrowStatusLabel } from '../lib/marketplaceI18n';
+import { safeFetchJson } from '../lib/safeFetch';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
   getCloudOrdersForCurrentUser,
@@ -44,6 +46,7 @@ import {
   signInWithSupabase,
   signUpWithSupabase,
   trackSupabaseGuestOrder,
+  updateSupabaseEscrowState,
   updateSupabasePassword,
 } from '../services/supabaseMarketplace';
 import type { CurrencyCode, MarketplaceUser, Order, SellerNotification } from '../types/marketplace';
@@ -925,9 +928,17 @@ export function AuthModal({
     }
   }
 
-  async function handleFileDispute(orderId: number) {
+  async function handleFileDispute(ord: Order) {
     try {
-      const res = await fetch('/api/disputes', {
+      if (isSupabaseConfigured && ord.order_number) {
+        await updateSupabaseEscrowState(ord.order_number, 'disputed', disputeReason || 'Buyer dispute opened');
+        setDisputeOrderId(null);
+        const refreshed = await fetchSupabaseOrdersForCurrentUser();
+        if (refreshed.length > 0) setOrders(refreshed);
+        onNotify('Escrow frozen as DISPUTED. Our Trust & Safety team will review.');
+        return;
+      }
+      const res = await safeFetchJson('/api/disputes', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -935,53 +946,56 @@ export function AuthModal({
         },
         body: JSON.stringify({
           type: 'order_dispute',
-          targetId: orderId,
+          targetId: ord.id,
           reason: disputeReason,
-          details: `Buyer dispute on Order #${orderId}`,
+          details: `Buyer dispute on Order #${ord.order_number}`,
         }),
       });
-      const ct = res.headers.get('content-type') || '';
-      if (ct.includes('application/json') && res.ok) {
+      if (res.isJson && res.ok) {
         setDisputeOrderId(null);
         onNotify('Dispute submitted for Trust & Safety review.');
       } else {
-        onNotify(`Please contact Support Desk (${SUPPORT_PHONE}) with Order #${orderId} for immediate review.`);
+        onNotify(`Please contact Support Desk (${SUPPORT_PHONE}) with Order #${ord.order_number} for immediate review.`);
       }
     } catch {
-      onNotify(`Please contact Support Desk (${SUPPORT_PHONE}) with Order #${orderId}.`);
+      onNotify(`Please contact Support Desk (${SUPPORT_PHONE}) with Order #${ord.order_number}.`);
     }
   }
 
   async function handleCancelOrder(orderId: number) {
     try {
-      const res = await fetch(`/api/orders/${orderId}/cancel`, {
+      const res = await safeFetchJson<{ error?: string }>(`/api/orders/${orderId}/cancel`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      const ct = res.headers.get('content-type') || '';
-      if (!ct.includes('application/json')) {
+      if (!res.isJson) {
         onNotify(`To cancel an order right away, call or message ${SUPPORT_PHONE}.`);
         return;
       }
-      const d = await res.json();
       if (!res.ok) {
-        onNotify(d.error || 'Could not cancel order.');
+        onNotify(res.data?.error || res.error || 'Could not cancel order.');
         return;
       }
       onNotify('Order cancelled before shipment. Stock restored.');
-      const refRes = await fetch('/api/orders', { headers: { Authorization: `Bearer ${authToken}` } });
-      if (refRes.ok && (refRes.headers.get('content-type') || '').includes('application/json')) {
-        const refData = await refRes.json();
-        if (Array.isArray(refData.orders)) setOrders(refData.orders);
-      }
+      const refRes = await safeFetchJson<{ orders?: Order[] }>('/api/orders', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (refRes.ok && Array.isArray(refRes.data?.orders)) setOrders(refRes.data.orders);
     } catch {
       onNotify('Could not cancel order.');
     }
   }
 
-  async function handleConfirmDelivery(orderId: number) {
+  async function handleConfirmDelivery(ord: Order) {
     try {
-      const res = await fetch(`/api/orders/${orderId}/confirm-delivery`, {
+      if (isSupabaseConfigured && ord.order_number) {
+        await updateSupabaseEscrowState(ord.order_number, 'released', 'Buyer confirmed item receipt');
+        const refreshed = await fetchSupabaseOrdersForCurrentUser();
+        if (refreshed.length > 0) setOrders(refreshed);
+        onNotify('Delivery confirmed! Escrow funds released to seller.');
+        return;
+      }
+      const res = await safeFetchJson<{ order?: Order; error?: string }>(`/api/orders/${ord.id}/confirm-delivery`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -989,26 +1003,23 @@ export function AuthModal({
         },
         body: JSON.stringify({}),
       });
-      const ct = res.headers.get('content-type') || '';
-      if (!ct.includes('application/json')) {
+      if (!res.isJson) {
         onNotify(`Delivery confirmation received locally. Support Desk: ${SUPPORT_PHONE}.`);
         return;
       }
-      const d = await res.json();
       if (!res.ok) {
-        onNotify(d.error || 'Could not confirm delivery.');
+        onNotify(res.data?.error || res.error || 'Could not confirm delivery.');
         return;
       }
       onNotify(
-        d.order?.escrow_status === 'released'
+        res.data?.order?.escrow_status === 'released'
           ? 'Delivery confirmed! Settlement released to seller wallet.'
-          : 'Delivery confirmed!'
+          : 'Delivery confirmed!',
       );
-      const refRes = await fetch('/api/orders', { headers: { Authorization: `Bearer ${authToken}` } });
-      if (refRes.ok && (refRes.headers.get('content-type') || '').includes('application/json')) {
-        const refData = await refRes.json();
-        if (Array.isArray(refData.orders)) setOrders(refData.orders);
-      }
+      const refRes = await safeFetchJson<{ orders?: Order[] }>('/api/orders', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (refRes.ok && Array.isArray(refRes.data?.orders)) setOrders(refRes.data.orders);
     } catch {
       onNotify('Could not confirm delivery.');
     }
@@ -1276,12 +1287,14 @@ export function AuthModal({
                                 className={`px-2 py-0.5 rounded font-semibold uppercase text-[10px] ${
                                   ord.escrow_status === 'released'
                                     ? 'bg-[#E6EFE9] dark:bg-[#193323] text-[#0F291E] dark:text-[#E2BC5B]'
-                                    : ord.escrow_status === 'held'
+                                    : ord.escrow_status === 'funds_held' || ord.escrow_status === 'held' || ord.escrow_status === 'in_delivery'
                                       ? 'bg-[#F4EFE2] dark:bg-[#242014] border border-[#C59B38]/50 text-[#8F6C1B] dark:text-[#E2BC5B]'
-                                      : 'bg-[#EFEAE0] dark:bg-[#1E2A23] text-[#525D55] dark:text-[#C2CCC5]'
+                                      : ord.escrow_status === 'disputed'
+                                        ? 'bg-red-100 dark:bg-red-950/50 text-red-700 dark:text-red-300'
+                                        : 'bg-[#EFEAE0] dark:bg-[#1E2A23] text-[#525D55] dark:text-[#C2CCC5]'
                                 }`}
                               >
-                                Payout Settlement: {ord.escrow_status}
+                                {formatEscrowStatusLabel(ord.escrow_status, language)}
                               </span>
                             )}
                           </div>
@@ -1320,14 +1333,15 @@ export function AuthModal({
                           <div className="flex flex-wrap items-center gap-2">
                             {ord.order_status !== 'cancelled' &&
                               ord.payment_status !== 'refunded' &&
-                              (ord.order_status !== 'delivered' || ord.escrow_status === 'held') && (
+                              ord.escrow_status !== 'released' &&
+                              ord.escrow_status !== 'disputed' && (
                                 <button
                                   type="button"
-                                  onClick={() => handleConfirmDelivery(ord.id)}
+                                  onClick={() => handleConfirmDelivery(ord)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0F291E] text-white rounded-lg font-semibold hover:bg-[#183D2D]"
                                 >
                                   <PackageCheck className="w-3.5 h-3.5" />
-                                  <span>Confirm Delivery &amp; Release Settlement</span>
+                                  <span>Confirm Delivery &amp; Release Escrow</span>
                                 </button>
                               )}
                             {!['shipped', 'delivered', 'cancelled', 'refunded'].includes(ord.order_status) && (
@@ -1359,7 +1373,7 @@ export function AuthModal({
                             />
                             <button
                               type="button"
-                              onClick={() => handleFileDispute(ord.id)}
+                              onClick={() => handleFileDispute(ord)}
                               className="px-3 py-1.5 bg-[#DC2626] text-white rounded-lg font-semibold"
                             >
                               Submit
@@ -1966,30 +1980,60 @@ export function AuthModal({
 
                   {orders.length > 0 && (
                     <div className="space-y-3 pt-2">
-                      {orders.map((ord) => (
-                        <div
-                          key={ord.id}
-                          className="p-4 bg-[#F4EFE6] dark:bg-[#0D1310] border border-[#E3DDD0] dark:border-[#24322A] rounded-xl text-xs space-y-1.5"
-                        >
-                          <div className="flex justify-between font-bold">
-                            <span className="font-mono text-[#0F291E] dark:text-[#FAF8F3]">
-                              {ord.order_number}
-                            </span>
-                            <span className="uppercase text-[11px] px-2 py-0.5 rounded bg-white dark:bg-[#1E2A23]">
-                              {ord.order_status}
-                            </span>
+                      {orders.map((ord) => {
+                        const escrowState = ord.escrow_status || 'pending_payment';
+                        const steps = ['pending_payment', 'funds_held', 'in_delivery', 'released'] as const;
+                        const activeIdx = steps.indexOf(
+                          escrowState === 'held' ? 'funds_held' : (escrowState as typeof steps[number]),
+                        );
+                        return (
+                          <div
+                            key={ord.id}
+                            className="p-4 bg-[#F4EFE6] dark:bg-[#0D1310] border border-[#E3DDD0] dark:border-[#24322A] rounded-xl text-xs space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                              <span className="font-mono text-[#0F291E] dark:text-[#FAF8F3]">
+                                {ord.order_number}
+                              </span>
+                              <span className="uppercase text-[10px] px-2 py-0.5 rounded bg-white dark:bg-[#1E2A23] text-[#0F291E] dark:text-[#E2BC5B]">
+                                {formatEscrowStatusLabel(escrowState, language)}
+                              </span>
+                            </div>
+
+                            {/* 5-Stage Escrow Progress Strip */}
+                            <div className="grid grid-cols-4 gap-1 pt-0.5">
+                              {steps.map((st, idx) => (
+                                <div
+                                  key={st}
+                                  className={`h-1.5 rounded-full ${
+                                    escrowState === 'disputed'
+                                      ? 'bg-red-500/70'
+                                      : idx <= (activeIdx >= 0 ? activeIdx : 0)
+                                        ? 'bg-emerald-600 dark:bg-[#C59B38]'
+                                        : 'bg-[#DDD5C4] dark:bg-[#24322A]'
+                                  }`}
+                                  title={formatEscrowStatusLabel(st, language)}
+                                />
+                              ))}
+                            </div>
+
+                            <p className="text-[#4D5550] dark:text-[#C7D2CC]">
+                              Destination: {ord.delivery_city}, {ord.delivery_country}
+                            </p>
+                            <p className="text-[#4D5550] dark:text-[#C7D2CC]">
+                              Payment: {ord.payment_method} ({ord.payment_status.replace(/_/g, ' ')})
+                              {(ord.telebirr_cbe_ref || ord.payment_reference) && (
+                                <span className="ml-1 font-mono text-[#0F291E] dark:text-[#E2BC5B]">
+                                  · Ref: {ord.telebirr_cbe_ref || ord.payment_reference}
+                                </span>
+                              )}
+                            </p>
+                            <p className="font-mono font-bold text-[#0F291E] dark:text-[#FAF8F3]">
+                              Total: {formatMoney(ord.total_etb, currency, rates)}
+                            </p>
                           </div>
-                          <p className="text-[#4D5550] dark:text-[#C7D2CC]">
-                            Destination: {ord.delivery_city}, {ord.delivery_country}
-                          </p>
-                          <p className="text-[#4D5550] dark:text-[#C7D2CC]">
-                            Payment: {ord.payment_method} ({ord.payment_status.replace('_', ' ')})
-                          </p>
-                          <p className="font-mono font-bold text-[#0F291E] dark:text-[#FAF8F3]">
-                            Total: {formatMoney(ord.total_etb, currency, rates)}
-                          </p>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

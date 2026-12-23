@@ -204,6 +204,13 @@ export interface SupabaseListingRow {
   updated_at?: string;
 }
 
+export type EscrowState =
+  | 'pending_payment'
+  | 'funds_held'
+  | 'in_delivery'
+  | 'released'
+  | 'disputed';
+
 export interface SupabaseOrderRow {
   id: string;
   order_code: string;
@@ -223,6 +230,9 @@ export interface SupabaseOrderRow {
   payment_reference?: string | null;
   payment_status: string;
   order_status: string;
+  escrow_status?: EscrowState | string;
+  telebirr_cbe_ref?: string | null;
+  escrow_note?: string | null;
   items: Array<{
     listing_id?: string;
     product_id?: number | string;
@@ -230,6 +240,50 @@ export interface SupabaseOrderRow {
     quantity: number;
     unit_price_etb: number;
   }>;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface SupabaseGuestOrderRow {
+  id: string;
+  order_id?: string | null;
+  order_code: string;
+  buyer_name: string;
+  buyer_phone: string;
+  buyer_email?: string | null;
+  delivery_city: string;
+  delivery_country?: string;
+  delivery_address: string;
+  shipping_method?: string;
+  currency: string;
+  subtotal_etb: number;
+  shipping_fee_etb: number;
+  total_etb: number;
+  payment_method: string;
+  payment_reference?: string | null;
+  escrow_status: EscrowState;
+  items: SupabaseOrderRow['items'];
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface SupabaseEscrowTransactionRow {
+  id: string;
+  order_code: string;
+  order_id?: string | null;
+  guest_order_id?: string | null;
+  buyer_id?: string | null;
+  seller_id?: string | null;
+  amount_etb: number;
+  currency: string;
+  payment_method: string;
+  telebirr_cbe_ref?: string | null;
+  status: EscrowState;
+  status_note?: string | null;
+  funds_held_at?: string | null;
+  in_delivery_at?: string | null;
+  released_at?: string | null;
+  disputed_at?: string | null;
   created_at: string;
   updated_at?: string;
 }

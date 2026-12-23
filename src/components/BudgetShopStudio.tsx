@@ -3,7 +3,6 @@ import {
   BadgeCheck,
   Check,
   MapPin,
-  Package,
   Share2,
   ShoppingBag,
   Sparkles,
@@ -13,8 +12,8 @@ import {
   CANONICAL_SITE_URL,
   formatMoney,
   formatPriceOrCall,
-  getSafeImageUrl,
 } from '../lib/i18n';
+import { resolveProductFallbackImage } from '../lib/listingImageFallback';
 import type { CurrencyCode, LanguageCode, Product } from '../types/marketplace';
 
 interface BudgetShopStudioProps {
@@ -74,7 +73,13 @@ function StudioProductTile({
   onAddToCart: () => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const safeImg = getSafeImageUrl(product.image_url);
+  const resolvedPrimary = resolveProductFallbackImage(product);
+  const resolvedBackup = resolveProductFallbackImage({
+    title: product.title,
+    category_slug: product.category_slug,
+    subcategory: product.subcategory,
+  });
+  const displayImg = imgFailed ? resolvedBackup : resolvedPrimary;
   const isAm = language === 'am';
   const title = isAm && product.title_am ? product.title_am : product.title;
   const leftover = Math.max(0, budgetEtb - Number(product.price_etb || 0));
@@ -90,22 +95,17 @@ function StudioProductTile({
         onClick={onSelect}
         className="relative aspect-[4/3] bg-[#F3EFE6] dark:bg-[#19231E] overflow-hidden cursor-pointer"
       >
-        {safeImg && !imgFailed ? (
-          <img
-            src={safeImg}
-            alt={title}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center text-[#6B736E] dark:text-[#98A69E] gap-1">
-            <Package className="w-6 h-6 opacity-60" />
-            <span className="text-[10px]">{isAm ? 'ፎቶ በመጫን ላይ' : 'Photo pending'}</span>
-          </div>
-        )}
+        <img
+          src={displayImg}
+          alt={title}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (!imgFailed) setImgFailed(true);
+          }}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+        />
         {hasDiscount && discountPct >= 3 && (
           <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#0F291E] text-[#E2BC5B] text-[10px] font-mono font-bold tabular-nums">
             -{discountPct}%

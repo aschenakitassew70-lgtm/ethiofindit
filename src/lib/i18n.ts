@@ -81,7 +81,9 @@ export function openDirectChat(channel: 'wa' | 'tg', message: string, customPhon
 export function getSafeImageUrl(url: string | undefined | null): string {
   if (!url) return '';
   const trimmed = url.trim();
-  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/uploads/')) return trimmed;
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/images/') || trimmed.startsWith('/uploads/')) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {

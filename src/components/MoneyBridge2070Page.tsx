@@ -26,6 +26,7 @@ import {
   syncMoneyBridgeRequestToFirestore,
 } from '../services/firestoreMoneyBridge';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface MoneyBridge2070PageProps {
   language: LanguageCode;
@@ -120,12 +121,18 @@ export function MoneyBridge2070Page({
       if (filterCountry !== 'ALL') params.set('country', filterCountry);
       if (filterChannel !== 'ALL') params.set('channelCode', filterChannel);
 
-      const res = await fetch(`/api/money-bridge/overview?${params.toString()}`, {
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
-      if (!res.ok) throw new Error('Unable to load FINDIT Money Bridge overview.');
-      const data = await res.json();
-      setOverview(data);
+      const res = await safeFetchJson<Record<string, unknown>>(
+        `/api/money-bridge/overview?${params.toString()}`,
+        { headers: authToken ? { Authorization: `Bearer ${authToken}` } : {} },
+      );
+      if (!res.ok || !res.data) {
+        throw new Error(
+          res.isMissingEndpoint
+            ? 'Money Bridge worker API offline on static cloud mode (coming soon).'
+            : res.error || 'Unable to load FINDIT Money Bridge overview.',
+        );
+      }
+      setOverview(res.data);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load data.');
     } finally {
@@ -153,28 +160,31 @@ export function MoneyBridge2070Page({
 
     setSubmittingReq(true);
     try {
-      const res = await fetch('/api/money-bridge/requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productOrService: reqProduct,
-          description: reqDescription,
-          country: reqCountry,
-          deliveryDestination: reqDestination,
-          budgetAmount: Number(reqBudget) || 0,
-          budgetCurrency: reqCurrency,
-          quantity: Math.max(1, Number(reqQuantity) || 1),
-          preferredDeliveryDate: reqDate,
-          contactInfo: reqContact,
-          language,
-          attachmentUrl: reqAttachmentUrl,
-          consentGranted: reqConsent,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Request submission failed.');
+      const res = await safeFetchJson<{ ok?: boolean; requestUid: string; message?: string; error?: string }>(
+        '/api/money-bridge/requests',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productOrService: reqProduct,
+            description: reqDescription,
+            country: reqCountry,
+            deliveryDestination: reqDestination,
+            budgetAmount: Number(reqBudget) || 0,
+            budgetCurrency: reqCurrency,
+            quantity: Math.max(1, Number(reqQuantity) || 1),
+            preferredDeliveryDate: reqDate,
+            contactInfo: reqContact,
+            language,
+            attachmentUrl: reqAttachmentUrl,
+            consentGranted: reqConsent,
+          }),
+        },
+      );
+      if (!res.ok || !res.data?.ok) {
+        throw new Error(res.error || 'Request submission failed.');
       }
+      const data = res.data;
 
       // Best-effort client Firestore sync for visitor request document
       const fsSync = await syncMoneyBridgeRequestToFirestore({
@@ -197,7 +207,7 @@ export function MoneyBridge2070Page({
       setSubmittedResult({ ...data, firestoreSynced: fsSync.synced });
       setLookupUid(data.requestUid);
       setActionBanner(
-        `${data.message}${fsSync.synced ? ' (Synced to Firestore)' : ''}`
+        `${data.message || 'Submitted'}${fsSync.synced ? ' (Synced to Firestore)' : ''}`
       );
       setReqProduct('');
       setReqDescription('');
@@ -218,10 +228,11 @@ export function MoneyBridge2070Page({
     const uid = lookupUid.trim().toUpperCase();
     if (!uid) return;
     try {
-      const res = await fetch(`/api/money-bridge/requests/${encodeURIComponent(uid)}/status`);
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Request ID not found.');
-      setLookupResult(data);
+      const res = await safeFetchJson<{ ok?: boolean; error?: string }>(
+        `/api/money-bridge/requests/${encodeURIComponent(uid)}/status`,
+      );
+      if (!res.ok || !res.data?.ok) throw new Error(res.error || 'Request ID not found.');
+      setLookupResult(res.data);
     } catch (err) {
       setLookupError(err instanceof Error ? err.message : 'Lookup failed.');
     }
@@ -232,7 +243,7 @@ export function MoneyBridge2070Page({
     setActionBanner(null);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/ops/control', {
+      const res = await safeFetchJson<{ ok?: boolean; opsMode?: string; error?: string }>('/api/ops/control', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -240,9 +251,8 @@ export function MoneyBridge2070Page({
         },
         body: JSON.stringify({ action }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Control action failed.');
-      setActionBanner(`24/7 Operations updated: mode=${data.opsMode}`);
+      if (!res.ok || !res.data?.ok) throw new Error(res.error || 'Control action failed.');
+      setActionBanner(`24/7 Operations updated: mode=${res.data.opsMode}`);
       await loadOverview();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Control error.');
@@ -252,22 +262,24 @@ export function MoneyBridge2070Page({
   const handleHumanApproval = async (approvalUid: string, decision: 'approved' | 'rejected') => {
     if (!authToken) return;
     try {
-      const res = await fetch(`/api/money-bridge/approvals/${encodeURIComponent(approvalUid)}/decide`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ ok?: boolean; error?: string }>(
+        `/api/money-bridge/approvals/${encodeURIComponent(approvalUid)}/decide`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            decision,
+            notes:
+              decision === 'approved'
+                ? 'Approved by Admin via FINDIT Money Bridge Human Gate'
+                : 'Declined by Admin during commercial review',
+          }),
         },
-        body: JSON.stringify({
-          decision,
-          notes:
-            decision === 'approved'
-              ? 'Approved by Admin via FINDIT Money Bridge Human Gate'
-              : 'Declined by Admin during commercial review',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Approval update failed.');
+      );
+      if (!res.ok || !res.data?.ok) throw new Error(res.error || 'Approval update failed.');
       setActionBanner(`Approval ${approvalUid} marked as ${decision}.`);
       await loadOverview();
     } catch (err) {
@@ -278,16 +290,18 @@ export function MoneyBridge2070Page({
   const handleToggleChannel = async (code: string, currentEnabled: number) => {
     if (!authToken) return;
     try {
-      const res = await fetch(`/api/revenue-ledger/channels/${encodeURIComponent(code)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ ok?: boolean; error?: string }>(
+        `/api/revenue-ledger/channels/${encodeURIComponent(code)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ enabled: currentEnabled !== 1 }),
         },
-        body: JSON.stringify({ enabled: currentEnabled !== 1 }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to update channel.');
+      );
+      if (!res.ok || !res.data?.ok) throw new Error(res.error || 'Failed to update channel.');
       setActionBanner(`Revenue Channel ${code} ${currentEnabled !== 1 ? 'enabled' : 'paused'}.`);
       await loadOverview();
     } catch (err) {
@@ -302,7 +316,7 @@ export function MoneyBridge2070Page({
     setErrorMsg(null);
     setActionBanner(null);
     try {
-      const res = await fetch('/api/revenue-ledger/confirm-payment', {
+      const res = await safeFetchJson<{ ok?: boolean; error?: string }>('/api/revenue-ledger/confirm-payment', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -316,8 +330,7 @@ export function MoneyBridge2070Page({
           paymentReference: payTxRef,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Payment confirmation rejected.');
+      if (!res.ok || !res.data?.ok) throw new Error(res.error || 'Payment confirmation rejected.');
       setActionBanner(`Verified payment recorded against reference ${payTxRef}.`);
       setPaySourceRef('');
       setPayAmount('');

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import moneyHunterMascotImg from '../assets/images/money_hunter_mascot.jpg';
 import moneyHunterSymbolImg from '../assets/images/money_hunter_symbol.jpg';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface PublicOffer {
   offer_uid: string;
@@ -302,26 +303,31 @@ export function MoneyHunterAiWidget({
     setLoading(true);
     setErrorMsg('');
     try {
-      const pubRes = await fetch('/api/money-hunter/public');
-      if (pubRes.ok) {
-        const pubJson = await pubRes.json();
-        setPublicOffers(Array.isArray(pubJson.offers) ? pubJson.offers : []);
-        setSchedulerActive(Boolean(pubJson.schedulerActive));
-        setIsScanningNow(Boolean(pubJson.isScanningNow));
+      const pubRes = await safeFetchJson<{
+        offers?: PublicOffer[];
+        schedulerActive?: boolean;
+        isScanningNow?: boolean;
+      }>('/api/money-hunter/public');
+      if (pubRes.ok && pubRes.data) {
+        setPublicOffers(Array.isArray(pubRes.data.offers) ? pubRes.data.offers : []);
+        setSchedulerActive(Boolean(pubRes.data.schedulerActive));
+        setIsScanningNow(Boolean(pubRes.data.isScanningNow));
       }
 
       if (isAdmin && authToken) {
-        const admRes = await fetch('/api/money-hunter/admin/dashboard', {
+        const admRes = await safeFetchJson<AdminDashboardData>('/api/money-hunter/admin/dashboard', {
           headers: { Authorization: `Bearer ${authToken}` },
         });
-        if (!admRes.ok) {
-          const err = await admRes.json().catch(() => ({}));
-          throw new Error(err.error || 'Failed to load Money Hunter dashboard');
+        if (!admRes.ok || !admRes.data) {
+          if (admRes.isMissingEndpoint) {
+            setErrorMsg('Money Hunter AI worker endpoints are offline on static cloud mode (coming soon).');
+            return;
+          }
+          throw new Error(admRes.error || 'Failed to load Money Hunter dashboard');
         }
-        const admJson = (await admRes.json()) as AdminDashboardData;
-        setDashboard(admJson);
-        setSchedulerActive(admJson.scheduler.enabled);
-        setIsScanningNow(admJson.scheduler.isRunning);
+        setDashboard(admRes.data);
+        setSchedulerActive(admRes.data.scheduler.enabled);
+        setIsScanningNow(admRes.data.scheduler.isRunning);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load Money Hunter data.');
@@ -332,15 +338,14 @@ export function MoneyHunterAiWidget({
 
   // Lightweight initial public status fetch for authentic left-side radar indicator state
   useEffect(() => {
-    fetch('/api/money-hunter/public')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) return;
-        setPublicOffers(Array.isArray(d.offers) ? d.offers : []);
-        setSchedulerActive(Boolean(d.schedulerActive));
-        setIsScanningNow(Boolean(d.isScanningNow));
-      })
-      .catch(() => {});
+    void safeFetchJson<{ offers?: PublicOffer[]; schedulerActive?: boolean; isScanningNow?: boolean }>(
+      '/api/money-hunter/public',
+    ).then((res) => {
+      if (!res.ok || !res.data) return;
+      setPublicOffers(Array.isArray(res.data.offers) ? res.data.offers : []);
+      setSchedulerActive(Boolean(res.data.schedulerActive));
+      setIsScanningNow(Boolean(res.data.isScanningNow));
+    });
   }, []);
 
   useEffect(() => {
@@ -348,6 +353,12 @@ export function MoneyHunterAiWidget({
       void loadData();
     }
   }, [open, loadData]);
+
+  useEffect(() => {
+    const handleOpenEvent = () => setOpen(true);
+    window.addEventListener('findit:open-money-hunter', handleOpenEvent);
+    return () => window.removeEventListener('findit:open-money-hunter', handleOpenEvent);
+  }, []);
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -363,7 +374,9 @@ export function MoneyHunterAiWidget({
     setBuyerResultMsg('');
     setBusyAction('buyer');
     try {
-      const res = await fetch('/api/money-hunter/buyer-inquiries', {
+      const res = await safeFetchJson<{
+        matchedOffer?: { model_name: string; city: string };
+      }>('/api/money-hunter/buyer-inquiries', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -379,10 +392,15 @@ export function MoneyHunterAiWidget({
           consentGranted: buyerConsent,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to submit motorcycle inquiry');
-      const matchMsg = json.matchedOffer
-        ? `Matched with "${json.matchedOffer.model_name}" in ${json.matchedOffer.city}. Admin introduction queued.`
+      if (!res.ok || !res.data) {
+        throw new Error(
+          res.isMissingEndpoint
+            ? 'Direct inquiry routing on static cloud is coming soon — visit Motor Exchange to browse bikes.'
+            : res.error || 'Failed to submit motorcycle inquiry',
+        );
+      }
+      const matchMsg = res.data.matchedOffer
+        ? `Matched with "${res.data.matchedOffer.model_name}" in ${res.data.matchedOffer.city}. Admin introduction queued.`
         : 'Saved to Money Hunter buyer queue. We will notify you when a verified dealer matches.';
       setBuyerResultMsg(matchMsg);
       setPreferredModel('');
@@ -402,7 +420,10 @@ export function MoneyHunterAiWidget({
     setBusyAction('discover');
     setErrorMsg('');
     try {
-      const res = await fetch('/api/money-hunter/admin/discover', {
+      const res = await safeFetchJson<{
+        dashboard?: AdminDashboardData;
+        result?: { message?: string };
+      }>('/api/money-hunter/admin/discover', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -410,10 +431,9 @@ export function MoneyHunterAiWidget({
         },
         body: JSON.stringify({ queryHint: searchQueryHint.trim() }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Discovery run failed');
-      if (json.dashboard) setDashboard(json.dashboard);
-      onNotify(json.result?.message || 'Discovery cycle finished.');
+      if (!res.ok || !res.data) throw new Error(res.error || 'Discovery run failed');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
+      onNotify(res.data.result?.message || 'Discovery cycle finished.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Discovery cycle error.');
     } finally {
@@ -427,7 +447,10 @@ export function MoneyHunterAiWidget({
     setBusyAction('addOffer');
     setErrorMsg('');
     try {
-      const res = await fetch('/api/money-hunter/admin/offers', {
+      const res = await safeFetchJson<{
+        dashboard?: AdminDashboardData;
+        duplicate?: boolean;
+      }>('/api/money-hunter/admin/offers', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -444,16 +467,15 @@ export function MoneyHunterAiWidget({
           verifyUrlLive: true,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to add offer');
-      if (json.dashboard) setDashboard(json.dashboard);
+      if (!res.ok || !res.data) throw new Error(res.error || 'Failed to add offer');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       setNewOfferModel('');
       setNewOfferPrice('');
       setNewOfferSeller('');
       setNewOfferContact('');
       setNewOfferUrl('');
       setShowAddOffer(false);
-      onNotify(json.duplicate ? 'Listing URL already tracked (duplicate skipped).' : 'Motorcycle offer verified & added.');
+      onNotify(res.data.duplicate ? 'Listing URL already tracked (duplicate skipped).' : 'Motorcycle offer verified & added.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save offer.');
     } finally {
@@ -465,7 +487,10 @@ export function MoneyHunterAiWidget({
     if (!authToken) return;
     setBusyAction(`mkt_${offerUid}`);
     try {
-      const res = await fetch('/api/money-hunter/admin/marketing', {
+      const res = await safeFetchJson<{
+        dashboard?: AdminDashboardData;
+        link?: { ref_code?: string };
+      }>('/api/money-hunter/admin/marketing', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -473,11 +498,10 @@ export function MoneyHunterAiWidget({
         },
         body: JSON.stringify({ offerUid, channel }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to generate ad');
-      if (json.dashboard) setDashboard(json.dashboard);
+      if (!res.ok || !res.data) throw new Error(res.error || 'Failed to generate ad');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       setAdminTab('marketing');
-      onNotify(`Generated ${channel} ad & link ${json.link?.ref_code}`);
+      onNotify(`Generated ${channel} ad & link ${res.data.link?.ref_code || ''}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Marketing generation failed.');
     } finally {
@@ -492,21 +516,23 @@ export function MoneyHunterAiWidget({
     const nextStatus = edit?.status || seller.partnership_status;
     setBusyAction(`sel_${seller.seller_uid}`);
     try {
-      const res = await fetch(`/api/money-hunter/admin/sellers/${seller.seller_uid}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ dashboard?: AdminDashboardData }>(
+        `/api/money-hunter/admin/sellers/${seller.seller_uid}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            partnershipStatus: nextStatus,
+            agreedCommissionRate: rateNum,
+            permissionGranted: nextStatus === 'partner_agreed',
+          }),
         },
-        body: JSON.stringify({
-          partnershipStatus: nextStatus,
-          agreedCommissionRate: rateNum,
-          permissionGranted: nextStatus === 'partner_agreed',
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to update seller');
-      if (json.dashboard) setDashboard(json.dashboard);
+      );
+      if (!res.ok || !res.data) throw new Error(res.error || 'Failed to update seller');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       onNotify(`Updated ${seller.business_name} commission terms.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Update failed.');
@@ -519,17 +545,19 @@ export function MoneyHunterAiWidget({
     if (!authToken) return;
     setBusyAction(`apr_${approvalUid}`);
     try {
-      const res = await fetch(`/api/money-hunter/admin/approvals/${approvalUid}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ dashboard?: AdminDashboardData }>(
+        `/api/money-hunter/admin/approvals/${approvalUid}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ decision }),
         },
-        body: JSON.stringify({ decision }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Approval action failed');
-      if (json.dashboard) setDashboard(json.dashboard);
+      );
+      if (!res.ok || !res.data) throw new Error(res.error || 'Approval action failed');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       onNotify(decision === 'approve' ? 'Approved action.' : 'Rejected action.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to process approval.');
@@ -544,7 +572,7 @@ export function MoneyHunterAiWidget({
     setBusyAction('recordSale');
     try {
       const offer = dashboard?.offers.find((o) => o.offer_uid === saleOfferUid);
-      const res = await fetch('/api/money-hunter/admin/commissions', {
+      const res = await safeFetchJson<{ dashboard?: AdminDashboardData }>('/api/money-hunter/admin/commissions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -561,9 +589,8 @@ export function MoneyHunterAiWidget({
           receiptReference: saleReceiptRef.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Unable to log sale');
-      if (json.dashboard) setDashboard(json.dashboard);
+      if (!res.ok || !res.data) throw new Error(res.error || 'Unable to log sale');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       setSaleAmountEtb('');
       setSaleCommissionEtb('');
       setSaleReceiptRef('');
@@ -579,17 +606,19 @@ export function MoneyHunterAiWidget({
     if (!authToken) return;
     setBusyAction(`rec_${commissionUid}`);
     try {
-      const res = await fetch(`/api/money-hunter/admin/commissions/${commissionUid}/receive`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ dashboard?: AdminDashboardData }>(
+        `/api/money-hunter/admin/commissions/${commissionUid}/receive`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ receiptReference: 'Admin Confirmed Payout' }),
         },
-        body: JSON.stringify({ receiptReference: 'Admin Confirmed Payout' }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to mark received');
-      if (json.dashboard) setDashboard(json.dashboard);
+      );
+      if (!res.ok || !res.data) throw new Error(res.error || 'Failed to mark received');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       onNotify('Commission payout marked as money received.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error confirming payout.');
@@ -602,7 +631,7 @@ export function MoneyHunterAiWidget({
     if (!authToken) return;
     setBusyAction('sched');
     try {
-      const res = await fetch('/api/money-hunter/admin/scheduler', {
+      const res = await safeFetchJson<{ dashboard?: AdminDashboardData }>('/api/money-hunter/admin/scheduler', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -610,9 +639,8 @@ export function MoneyHunterAiWidget({
         },
         body: JSON.stringify({ enabled: nextEnabled, intervalMinutes }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Scheduler update failed');
-      if (json.dashboard) setDashboard(json.dashboard);
+      if (!res.ok || !res.data) throw new Error(res.error || 'Scheduler update failed');
+      if (res.data.dashboard) setDashboard(res.data.dashboard);
       setSchedulerActive(nextEnabled);
       onNotify(nextEnabled ? '24/7 Money Hunter scheduler activated.' : 'Scheduler paused.');
     } catch (err) {
@@ -627,13 +655,13 @@ export function MoneyHunterAiWidget({
 
   return (
     <>
-      {/* Independent Left-Side Floating MONEY HUNTER AI Symbol */}
+      {/* Independent Left-Side Floating MONEY HUNTER AI Symbol (Desktop dock; accessible via SideBrowseDrawer on mobile) */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Open FINDIT MONEY HUNTER AI"
         title="FINDIT MONEY HUNTER AI — Motorcycle Discovery & Commission Radar"
-        className="group fixed left-2.5 top-[61%] -translate-y-1/2 z-40 focus:outline-none"
+        className="hidden md:block group fixed left-4 bottom-5 z-30 focus:outline-none"
       >
         <span className="relative flex items-center justify-center w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-[#040B08] p-[2px] border-2 border-[#D4AF37]/85 shadow-[0_0_24px_rgba(16,185,129,0.35)] transition-transform duration-200 group-hover:scale-105">
           {activeScheduleLive && (

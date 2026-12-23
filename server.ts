@@ -175,6 +175,9 @@ import { registerFinditCorpRoutes, startFinditCorpEngineScheduler } from './src/
 import { registerFinditEmpireRoutes, startFinditEmpireScheduler } from './src/server/finditEmpireEngine.ts';
 import { registerFinditCivilizationRoutes, startFinditCivilizationScheduler } from './src/server/finditCivilizationEngine.ts';
 import { registerFinditInfinityRoutes, startFinditInfinityScheduler } from './src/server/finditInfinityEngine.ts';
+import { registerFinditAiWorldRoutes, startFinditAiWorldScheduler } from './src/server/finditAiWorldEngine.ts';
+import { registerFinditVentureFoundryRoutes, startFinditVentureFoundryScheduler } from './src/server/finditVentureFoundryEngine.ts';
+import { registerFinditPropertyGuardianRoutes, startFinditPropertyGuardianScheduler } from './src/server/finditPropertyGuardianEngine.ts';
 import {
   logAdminErrorServer,
   registerCatalogSyncRoutes,
@@ -11326,6 +11329,24 @@ registerFinditInfinityRoutes(app, {
   requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
 });
 
+// FINDIT AI WORLD — FOURTH SMART CHILD: WEALTH CREATION & INTELLIGENT PARENTHOOD (/findit-ai-world)
+registerFinditAiWorldRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT VENTURE FOUNDRY — FIFTH SMART CHILD (/findit-venture-foundry)
+registerFinditVentureFoundryRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
+// FINDIT PERSONAL WEALTH & ASSET GUARDIAN — SIXTH SMART CHILD: PROPERTY (/property)
+registerFinditPropertyGuardianRoutes(app, {
+  attachUser: attachUser as express.RequestHandler,
+  requireRole: requireRole as (roles: Array<'buyer' | 'seller' | 'admin'>) => express.RequestHandler,
+});
+
 // FINDIT PAID TASKS & JOBS HUB (/paid-tasks)
 registerPaidTasksRoutes(app, {
   attachUser: attachUser as express.RequestHandler,
@@ -11640,6 +11661,27 @@ const PUBLIC_ROUTE_SEO: Record<
     title: 'FINDIT ∞ · The World Engine (Child No. 3)',
     description:
       'Third independent child platform uniting the Living Global Economic Map, System Creation Factory, Ten Fundamental Powers, Collective Intelligence & Global Governance.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'findit-ai-world': {
+    title: 'FINDIT AI WORLD · Wealth Creation & Intelligent Parenthood (Child No. 4)',
+    description:
+      'Fourth smart child inside FINDIT transforming verified marketplace activity and unmet demand into measurable revenue through Children A–J and owner-governed descendants.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'findit-venture-foundry': {
+    title: 'FINDIT VENTURE FOUNDRY · Zero-Upfront Commercial Ventures (Child No. 5)',
+    description:
+      'Fifth smart child transforming verified market demand into small operational businesses with seller consent enforcement and sustainable profit tracking.',
+    schemaType: 'WebApplication',
+    image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
+  },
+  'property': {
+    title: 'PROPERTY · FINDIT PERSONAL WEALTH & ASSET GUARDIAN (Child No. 6)',
+    description:
+      'Everything we own. Everything we acquire. Everything that earns. Owner-protected Master Property Register, Daily Global Discovery & 13-Folder Asset Vault.',
     schemaType: 'WebApplication',
     image: '/src/assets/images/flagship_global_superhub_1797349662764.jpg',
   },
@@ -12855,6 +12897,9 @@ async function startServer() {
   startFinditEmpireScheduler();
   startFinditCivilizationScheduler();
   startFinditInfinityScheduler();
+  startFinditAiWorldScheduler();
+  startFinditVentureFoundryScheduler();
+  startFinditPropertyGuardianScheduler();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FINDIT ETHIO marketplace + WebSocket server running on http://0.0.0.0:${PORT}`);

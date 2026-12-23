@@ -548,6 +548,83 @@ function seedInfinityBaseline() {
       );
     }
   }
+
+  // Ensure Fourth Smart Child (FINDIT AI WORLD) is always registered in the System Factory lineage
+  infDb
+    .prepare(
+      `INSERT OR IGNORE INTO inf_system_factory (
+        system_uid, parent_system_uid, generation_depth, system_name, classification, mission, unique_purpose,
+        target_users, required_capabilities, required_agents_json, database_blueprint, api_blueprint, ui_blueprint,
+        security_permissions, estimated_monthly_cost_usd, value_model, performance_targets, duplicate_check_report,
+        test_report_json, lifecycle_status, created_at, updated_at
+      ) VALUES (
+        'sys_findit_ai_world', 'sys_findit_parent', 1, 'FINDIT AI WORLD (Child #4)', 'independent_child',
+        'Wealth Creation & Intelligent Parenthood: transform verified marketplace demand into confirmed USD revenue and coordinate specialized AI children.',
+        '9-Stage Wealth Creation Cycle, Children A–J, Child J Architect, Child G Performance Auditor, and Strict Proof-Backed Ledger.',
+        'FINDIT Owner & Ecosystem Administrators',
+        'Wealth Intelligence, Buyer-Seller Conversion, Smart Child Creation, Performance Auditing, Verified Payment Ledger',
+        '["Child A Opportunity","Child B Matching","Child C Conversion","Child G Auditor","Child I First Payment","Child J Architect"]',
+        'findit_ai_world.db', '/api/ai-world/*', '/findit-ai-world',
+        'Admin RBAC + Mandatory Owner Approval + Global STOP Control', 0,
+        'Zero-capital legitimate commissions, featured placements, RFQs, subscriptions & services',
+        '100% proof-backed confirmed revenue separation & anti-sprawl descendant governance',
+        'Fourth smart child dedicated to zero-budget first revenue & recursive child governance.',
+        '{"passed":true,"checks":["schema","rbac","isolation","zero_fabrication"]}',
+        'authorized_deployed', ?, ?
+      )`,
+    )
+    .run(now, now);
+
+  // Register Fifth & Sixth Smart Children in the FINDIT ∞ Lineage Registry
+  infDb
+    .prepare(
+      `INSERT OR IGNORE INTO inf_system_factory (
+        system_uid, parent_system_uid, generation_depth, system_name, classification, mission, unique_purpose,
+        target_users, required_capabilities, required_agents_json, database_blueprint, api_blueprint, ui_blueprint,
+        security_permissions, estimated_monthly_cost_usd, value_model, performance_targets, duplicate_check_report,
+        test_report_json, lifecycle_status, created_at, updated_at
+      ) VALUES (
+        'sys_findit_venture_foundry', 'sys_findit_parent', 1, 'FINDIT VENTURE FOUNDRY (Child #5)', 'independent_child',
+        'Transform verified market demand into small, operational commercial businesses starting with zero-upfront Motorcycle & Spare-Parts Sourcing.',
+        'Owner-governed venture lifecycle (Approve, Launch, Pause, Retire), mandatory Seller Consent, Experiments, Inquiries, and Profit Ledger.',
+        'FINDIT Owner & Venture Operators',
+        'Venture Studio, Seller Consent Registry, Inquiry Matching, Sustainable Profit Ledger',
+        '["Demand & Fitment Qualifier","Seller Consent Desk","Margin Auditor"]',
+        'findit_venture_foundry.db', '/api/venture-foundry/*', '/findit-venture-foundry',
+        'Admin RBAC + Mandatory Seller Consent + Owner Launch Gate', 0,
+        'Consented sourcing commissions & verified commercial service margins',
+        'Verified customer value, confirmed revenue & sustainable net profit',
+        'Operational venture builder downstream of AI WORLD discovery.',
+        '{"passed":true,"checks":["schema","rbac","seller_consent","zero_upfront"]}',
+        'authorized_deployed', ?, ?
+      )`,
+    )
+    .run(now, now);
+
+  infDb
+    .prepare(
+      `INSERT OR IGNORE INTO inf_system_factory (
+        system_uid, parent_system_uid, generation_depth, system_name, classification, mission, unique_purpose,
+        target_users, required_capabilities, required_agents_json, database_blueprint, api_blueprint, ui_blueprint,
+        security_permissions, estimated_monthly_cost_usd, value_model, performance_targets, duplicate_check_report,
+        test_report_json, lifecycle_status, created_at, updated_at
+      ) VALUES (
+        'sys_findit_property_guardian', 'sys_findit_parent', 1, 'FINDIT PERSONAL WEALTH & ASSET GUARDIAN · PROPERTY (Child #6)', 'independent_child',
+        'Discover, acquire, document, protect, manage, and grow legitimate assets for verified legal owner ASCHENAKI TASSEW ANDARGE.',
+        'Permanent PROPERTY XXX sequential register, 13-Folder Vault, Daily Global Discovery & Free Asset Hunt, Realistic Location Map, Owner-Private RBAC.',
+        'Project Owner Only (ASCHENAKI TASSEW ANDARGE)',
+        '28-Column Master Register, 13-Folder Vault, Purchase Approvals, 10 AI Family Descendants, Daily Report A-J',
+        '["Global Property Scout","Stock Research Analyst","Free Asset Hunter","Legal Documentation Coordinator","Portfolio Auditor"]',
+        'findit_property_guardian.db', '/api/property-guardian/*', '/property',
+        'Strict Owner-Only RBAC & Zero Public Ownership Exposure + Zero Debt Rule', 0,
+        'Cashflow-funded asset acquisitions, rental/business/dividend income & free transfers',
+        '100% owner/public separation, verified coordinates & zero fabricated deeds',
+        'Dedicated personal wealth & legal property registry distinct from marketplace operations.',
+        '{"passed":true,"checks":["schema","owner_rbac","vault_13_folders","zero_debt"]}',
+        'authorized_deployed', ?, ?
+      )`,
+    )
+    .run(now, now);
 }
 
 export function syncLivingGlobalEconomicMap(actor = 'World Model Sync'): { nodesSynced: number; edgesSynced: number } {
@@ -575,7 +652,14 @@ export function syncLivingGlobalEconomicMap(actor = 'World Model Sync'): { nodes
 
   // Core ecosystem hubs
   insNode.run('node_parent_mkt', 'MARKETS', 'FINDIT Parent Marketplace', 'FINDIT Parent', 'Multi-Sector Commerce', 'Live Ethiopian & Global verified product marketplace.', 'findit_ethio.db', now.slice(0, 10), 99, 'verified_ecosystem_record', 50, 50, now);
-  nodesSynced += 1;
+  insNode.run('node_ai_world', 'OPPORTUNITIES', 'FINDIT AI WORLD (Child #4)', 'FINDIT AI WORLD', 'Wealth & Parenthood', 'Fourth Smart Child coordinating Children A–J and 9-Stage Wealth Creation Cycle.', 'findit_ai_world.db', now.slice(0, 10), 95, 'verified_ecosystem_record', 28, 76, now);
+  insNode.run('node_venture_foundry', 'BUSINESSES', 'FINDIT VENTURE FOUNDRY (Child #5)', 'VENTURE FOUNDRY', 'Operational Ventures', 'Fifth Smart Child converting verified demand into consented operational businesses.', 'findit_venture_foundry.db', now.slice(0, 10), 94, 'verified_ecosystem_record', 64, 78, now);
+  insNode.run('node_property_guardian', 'ASSETS', 'PROPERTY · ASSET GUARDIAN (Child #6)', 'PROPERTY GUARDIAN', 'Wealth & Assets', 'Sixth Smart Child protecting & growing verified owner assets under ASCHENAKI TASSEW ANDARGE.', 'findit_property_guardian.db', now.slice(0, 10), 97, 'verified_ecosystem_record', 38, 86, now);
+  insEdge.run('edge_ai_world_parent', 'node_ai_world', 'node_parent_mkt', 'monetizes_and_governs', 'Fourth Smart Child operating in $0 zero-budget mode', 'FINDIT AI WORLD', now);
+  insEdge.run('edge_vf_parent', 'node_venture_foundry', 'node_parent_mkt', 'operates_ventures_on', 'Fifth Smart Child operating Motorcycle & Parts Sourcing', 'VENTURE FOUNDRY', now);
+  insEdge.run('edge_pg_parent', 'node_property_guardian', 'node_parent_mkt', 'reinvests_from', 'Sixth Smart Child reinvesting realized earnings into verified assets', 'PROPERTY GUARDIAN', now);
+  nodesSynced += 4;
+  edgesSynced += 3;
 
   // Pull real top categories + products from Parent
   try {

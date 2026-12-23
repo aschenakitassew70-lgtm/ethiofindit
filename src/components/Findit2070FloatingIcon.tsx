@@ -131,7 +131,7 @@ export function Findit2070FloatingIcon({
           ? 'FINDIT 2070 — የተሰወሩ የንግድ ዕድሎችን ማግኛ እና ማመንጫ'
           : 'FINDIT 2070 — Discover Hidden Opportunities & Convert into Real Transactions'
       }
-      className={`group fixed bottom-6 left-4 md:left-6 z-40 inline-flex items-center gap-2.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl border border-cyan-400/50 bg-gradient-to-r from-[#060D20]/95 via-[#0A1634]/95 to-[#051124]/95 text-slate-100 shadow-[0_4px_28px_rgba(6,182,212,0.38)] backdrop-blur-md transition-all duration-300 hover:scale-[1.03] hover:border-amber-400 hover:shadow-[0_4px_36px_rgba(245,206,98,0.45)] cursor-pointer select-none ${className}`}
+      className={`group hidden md:inline-flex fixed bottom-24 left-4 z-30 items-center gap-2.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl border border-cyan-400/50 bg-gradient-to-r from-[#060D20]/95 via-[#0A1634]/95 to-[#051124]/95 text-slate-100 shadow-[0_4px_28px_rgba(6,182,212,0.38)] backdrop-blur-md transition-all duration-300 hover:scale-[1.03] hover:border-amber-400 hover:shadow-[0_4px_36px_rgba(245,206,98,0.45)] cursor-pointer select-none ${className}`}
     >
       {/* Glowing Icon Orb */}
       <span className="relative flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[#030614] border border-amber-400/50 shadow-inner overflow-hidden">

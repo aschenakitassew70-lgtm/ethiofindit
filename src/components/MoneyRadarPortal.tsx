@@ -31,6 +31,7 @@ import type { CurrencyCode, GatewayStatus, MarketplaceUser } from '../types/mark
 import type { MoneyRadarDateRange, MoneyRadarSummary } from '../types/moneyRadar';
 import { EthiopiaVisitorMap } from './EthiopiaVisitorMap';
 import { GoldWalletRadarSvg } from './MoneyRadarIcon';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface MoneyRadarPortalProps {
   user: MarketplaceUser | null;
@@ -215,20 +216,24 @@ export function MoneyRadarPortal({
           params.set('from', customFrom);
           params.set('to', customTo);
         }
-        const res = await fetch(`/api/admin/money-radar/summary?${params.toString()}`, {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setErrorMsg(data.error || 'Could not load Money Radar intelligence.');
+        const res = await safeFetchJson<{ summary?: MoneyRadarSummary; error?: string }>(
+          `/api/admin/money-radar/summary?${params.toString()}`,
+          { headers: { Authorization: `Bearer ${authToken}` } },
+        );
+        if (!res.ok || !res.data) {
+          setErrorMsg(
+            res.isMissingEndpoint
+              ? 'Money Radar server telemetry offline on static cloud mode (coming soon).'
+              : res.error || 'Could not load Money Radar intelligence.',
+          );
           return;
         }
-        setSummary(data.summary);
-        setRetentionInput(Number(data.summary?.privacyAndRetention?.retentionDays || 90));
+        setSummary(res.data.summary ?? null);
+        setRetentionInput(Number(res.data.summary?.privacyAndRetention?.retentionDays || 90));
         setLastFetchedAt(new Date().toLocaleTimeString());
         // Best-effort throttled sync to Firestore if Firebase admin session is active
-        if (data.summary) {
-          syncAdminDailyAnalyticsSnapshot(data.summary, false).catch(() => {});
+        if (res.data.summary) {
+          syncAdminDailyAnalyticsSnapshot(res.data.summary, false).catch(() => {});
         }
       } catch {
         setErrorMsg('Network error loading Money Radar metrics.');
@@ -261,21 +266,20 @@ export function MoneyRadarPortal({
         ? { email: loginEmail, password: loginPassword }
         : { name: loginName || 'FINDIT Admin', email: loginEmail, password: loginPassword, passcode: loginPasscode };
 
-      const res = await fetch(endpoint, {
+      const res = await safeFetchJson<{ token: string; user: MarketplaceUser }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Administrator authentication failed.');
+      if (!res.ok || !res.data) {
+        onNotify(res.error || 'Administrator authentication failed.');
         return;
       }
-      if (data.user?.role !== 'admin') {
+      if (res.data.user?.role !== 'admin') {
         onNotify('Access denied: Administrator privileges required for Money Radar.');
         return;
       }
-      onAuthSuccess(data.token, data.user);
+      onAuthSuccess(res.data.token, res.data.user);
       onNotify('Money Radar Intelligence Unlocked.');
     } finally {
       setAuthSubmitting(false);
@@ -317,30 +321,32 @@ export function MoneyRadarPortal({
     if (!authToken || !isAdmin) return;
     setSavingRetention(true);
     try {
-      const res = await fetch('/api/admin/money-radar/retention', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ retentionDays?: number; purgedEvents?: number }>(
+        '/api/admin/money-radar/retention',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            retentionDays: retentionInput,
+            purgeNow,
+          }),
         },
-        body: JSON.stringify({
-          retentionDays: retentionInput,
-          purgeNow,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not update retention policy.');
+      );
+      if (!res.ok || !res.data) {
+        onNotify(res.error || 'Could not update retention policy.');
         return;
       }
       await syncAdminAnalyticsPolicy({
-        retentionDays: Number(data.retentionDays || retentionInput),
+        retentionDays: Number(res.data.retentionDays || retentionInput),
         ga4Enabled: Boolean(summary?.privacyAndRetention.ga4Configured),
       }).catch(() => {});
       onNotify(
         purgeNow
-          ? `Retention set to ${data.retentionDays} days · Purged ${data.purgedEvents || 0} expired events.`
-          : `Analytics retention policy updated to ${data.retentionDays} days.`
+          ? `Retention set to ${res.data.retentionDays} days · Purged ${res.data.purgedEvents || 0} expired events.`
+          : `Analytics retention policy updated to ${res.data.retentionDays} days.`
       );
       fetchSummary(true);
     } finally {

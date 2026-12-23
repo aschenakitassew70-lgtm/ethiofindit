@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatMoney, getSafeImageUrl, openDirectChat } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser, Product } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface AiAssistantDrawerProps {
   open: boolean;
@@ -259,7 +260,15 @@ export function AiAssistantDrawer({
       loadingRef.current = true;
 
       try {
-        const res = await fetch('/api/ai/assistant', {
+        const res = await safeFetchJson<{
+          reply?: string;
+          correctedQuery?: string;
+          deliveryEstimate?: string;
+          recommendedIds?: number[];
+          followUpSuggestions?: string[];
+          tradeQuote?: TradeQuotePayload;
+          provider?: string;
+        }>('/api/ai/assistant', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -268,11 +277,35 @@ export function AiAssistantDrawer({
             history: priorHistory,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || 'Selam AI Concierge could not respond.');
+        if (!res.ok || !res.data) {
+          if (res.isMissingEndpoint) {
+            const qLow = cleanQuery.toLowerCase();
+            const localMatches = products
+              .filter((p) =>
+                `${p.title_en} ${p.title_am || ''} ${p.category_slug} ${p.city_origin || ''}`
+                  .toLowerCase()
+                  .includes(qLow.split(/\s+/)[0] || ''),
+              )
+              .slice(0, 4);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `a-${Date.now()}`,
+                role: 'assistant',
+                text:
+                  localMatches.length > 0
+                    ? `Live catalog matches for "${cleanQuery}" (AI concierge cloud mode coming soon):`
+                    : 'Selam AI server assistant is offline on static cloud mode (coming soon). Try searching the live catalog above.',
+                products: localMatches,
+                followUps: ['Bajaj Boxer', 'Ethiopian Coffee', 'Solar Inverters'],
+              },
+            ]);
+            return;
+          }
+          setError(res.error || 'Selam AI Concierge could not respond.');
           return;
         }
+        const data = res.data;
 
         const recommendedIds: number[] = Array.isArray(data.recommendedIds)
           ? data.recommendedIds.map(Number)
@@ -366,7 +399,7 @@ export function AiAssistantDrawer({
     try {
       const selectedDest = quoteDestination[turnId] || quote.destination;
       const totalUnits = quote.items.reduce((sum, it) => sum + it.qty, 0);
-      const res = await fetch('/api/rfqs', {
+      const res = await safeFetchJson<{ rfq?: { id?: number | string } }>('/api/rfqs', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -385,15 +418,14 @@ export function AiAssistantDrawer({
             .join(', ')} | ${quote.escrowTerms}`,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || !res.data) {
         setQuoteErrorByTurn((prev) => ({
           ...prev,
-          [turnId]: data.error || 'Could not submit binding RFQ.',
+          [turnId]: res.error || 'Could not submit binding RFQ.',
         }));
         return;
       }
-      const refCode = `RFQ-${data.rfq?.id || quote.quoteRef}`;
+      const refCode = `RFQ-${res.data.rfq?.id || quote.quoteRef}`;
       setSubmittedQuoteRefs((prev) => ({ ...prev, [turnId]: refCode }));
       onNotify?.(`Binding Export RFQ (${refCode}) locked with Feresegna Escrow terms.`);
     } catch {

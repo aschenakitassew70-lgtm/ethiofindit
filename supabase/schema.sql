@@ -199,9 +199,164 @@ CREATE TRIGGER trg_orders_updated_at
   BEFORE UPDATE ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- Safe Guest Order Tracking RPC (prevents listing all orders while letting guests verify code + phone/email)
+-- 4b. GUEST_ORDERS TABLE (Dedicated tracking ledger for guest & express orders)
+CREATE TABLE IF NOT EXISTS public.guest_orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID REFERENCES public.orders(id) ON DELETE SET NULL,
+  order_code TEXT NOT NULL UNIQUE,
+  buyer_name TEXT NOT NULL,
+  buyer_phone TEXT NOT NULL,
+  buyer_email TEXT DEFAULT '',
+  delivery_city TEXT NOT NULL DEFAULT 'Addis Ababa',
+  delivery_country TEXT NOT NULL DEFAULT 'Ethiopia',
+  delivery_address TEXT NOT NULL DEFAULT '',
+  shipping_method TEXT NOT NULL DEFAULT 'standard',
+  currency TEXT NOT NULL DEFAULT 'ETB',
+  subtotal_etb NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  shipping_fee_etb NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_etb NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'cod',
+  payment_reference TEXT DEFAULT '',
+  escrow_status TEXT NOT NULL DEFAULT 'pending_payment'
+    CHECK (escrow_status IN ('pending_payment', 'funds_held', 'in_delivery', 'released', 'disputed')),
+  items JSONB NOT NULL DEFAULT '[]'::JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_orders_code ON public.guest_orders(upper(order_code));
+CREATE INDEX IF NOT EXISTS idx_guest_orders_phone ON public.guest_orders(buyer_phone);
+CREATE INDEX IF NOT EXISTS idx_guest_orders_email ON public.guest_orders(lower(buyer_email));
+CREATE INDEX IF NOT EXISTS idx_guest_orders_escrow_status ON public.guest_orders(escrow_status);
+
+DROP TRIGGER IF EXISTS trg_guest_orders_updated_at ON public.guest_orders;
+CREATE TRIGGER trg_guest_orders_updated_at
+  BEFORE UPDATE ON public.guest_orders
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- 4c. ESCROW_TRANSACTIONS TABLE (Telebirr / CBE Birr escrow state machine)
+-- Lifecycle: pending_payment -> funds_held -> in_delivery -> released | disputed
+CREATE TABLE IF NOT EXISTS public.escrow_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_code TEXT NOT NULL,
+  order_id UUID REFERENCES public.orders(id) ON DELETE CASCADE,
+  guest_order_id UUID REFERENCES public.guest_orders(id) ON DELETE CASCADE,
+  buyer_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  seller_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  amount_etb NUMERIC(14, 2) NOT NULL CHECK (amount_etb >= 0),
+  currency TEXT NOT NULL DEFAULT 'ETB',
+  payment_method TEXT NOT NULL DEFAULT 'telebirr',
+  telebirr_cbe_ref TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending_payment'
+    CHECK (status IN ('pending_payment', 'funds_held', 'in_delivery', 'released', 'disputed')),
+  status_note TEXT DEFAULT '',
+  funds_held_at TIMESTAMPTZ,
+  in_delivery_at TIMESTAMPTZ,
+  released_at TIMESTAMPTZ,
+  disputed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_escrow_order_code ON public.escrow_transactions(upper(order_code));
+CREATE INDEX IF NOT EXISTS idx_escrow_status ON public.escrow_transactions(status);
+CREATE INDEX IF NOT EXISTS idx_escrow_buyer_id ON public.escrow_transactions(buyer_id);
+CREATE INDEX IF NOT EXISTS idx_escrow_seller_id ON public.escrow_transactions(seller_id);
+CREATE INDEX IF NOT EXISTS idx_escrow_ref ON public.escrow_transactions(telebirr_cbe_ref);
+
+DROP TRIGGER IF EXISTS trg_escrow_updated_at ON public.escrow_transactions;
+CREATE TRIGGER trg_escrow_updated_at
+  BEFORE UPDATE ON public.escrow_transactions
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE OR REPLACE FUNCTION public.validate_escrow_transition()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status = 'funds_held' AND NEW.funds_held_at IS NULL THEN
+      NEW.funds_held_at := timezone('utc', now());
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF OLD.status = 'released' THEN
+      RAISE EXCEPTION 'Released escrow transactions cannot change state.';
+    END IF;
+    IF NEW.status = 'pending_payment' AND OLD.status <> 'pending_payment' THEN
+      RAISE EXCEPTION 'Cannot revert escrow back to pending_payment.';
+    END IF;
+    IF NEW.status = 'funds_held' AND NEW.funds_held_at IS NULL THEN
+      NEW.funds_held_at := timezone('utc', now());
+    ELSIF NEW.status = 'in_delivery' AND NEW.in_delivery_at IS NULL THEN
+      NEW.in_delivery_at := timezone('utc', now());
+    ELSIF NEW.status = 'released' AND NEW.released_at IS NULL THEN
+      NEW.released_at := timezone('utc', now());
+    ELSIF NEW.status = 'disputed' AND NEW.disputed_at IS NULL THEN
+      NEW.disputed_at := timezone('utc', now());
+    END IF;
+
+    UPDATE public.guest_orders
+       SET escrow_status = NEW.status
+     WHERE upper(order_code) = upper(NEW.order_code);
+
+    UPDATE public.orders
+       SET order_status = CASE
+         WHEN NEW.status = 'released' THEN 'delivered'
+         WHEN NEW.status = 'in_delivery' THEN 'shipped'
+         WHEN NEW.status = 'disputed' THEN 'disputed'
+         WHEN NEW.status = 'funds_held' THEN 'processing'
+         ELSE order_status
+       END,
+       payment_status = CASE
+         WHEN NEW.status IN ('funds_held', 'in_delivery', 'released') THEN 'verified'
+         ELSE payment_status
+       END
+     WHERE upper(order_code) = upper(NEW.order_code);
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_escrow_state_machine ON public.escrow_transactions;
+CREATE TRIGGER trg_escrow_state_machine
+  BEFORE INSERT OR UPDATE ON public.escrow_transactions
+  FOR EACH ROW EXECUTE FUNCTION public.validate_escrow_transition();
+
+-- Safe Guest Order Tracking RPC (returns guest/order record joined with Escrow status)
+DROP FUNCTION IF EXISTS public.track_guest_order(TEXT, TEXT);
 CREATE OR REPLACE FUNCTION public.track_guest_order(p_order_code TEXT, p_contact TEXT)
-RETURNS SETOF public.orders
+RETURNS TABLE (
+  id UUID,
+  order_code TEXT,
+  buyer_id UUID,
+  buyer_name TEXT,
+  buyer_phone TEXT,
+  buyer_email TEXT,
+  delivery_city TEXT,
+  delivery_country TEXT,
+  delivery_address TEXT,
+  shipping_method TEXT,
+  currency TEXT,
+  subtotal_etb NUMERIC,
+  shipping_fee_etb NUMERIC,
+  total_etb NUMERIC,
+  payment_method TEXT,
+  payment_reference TEXT,
+  payment_status TEXT,
+  order_status TEXT,
+  escrow_status TEXT,
+  telebirr_cbe_ref TEXT,
+  escrow_note TEXT,
+  items JSONB,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ
+)
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
@@ -219,14 +374,50 @@ BEGIN
   v_norm_suffix := right(v_contact_digits, 9);
 
   RETURN QUERY
-  SELECT o.*
-    FROM public.orders o
-   WHERE upper(o.order_code) = v_code
-     AND (
-       (o.buyer_email IS NOT NULL AND lower(trim(o.buyer_email)) = v_contact_raw)
-       OR (length(v_norm_suffix) = 9 AND right(regexp_replace(COALESCE(o.buyer_phone, ''), '\D', '', 'g'), 9) = v_norm_suffix)
-     )
-   LIMIT 1;
+  SELECT
+    COALESCE(o.id, g.id) AS id,
+    COALESCE(o.order_code, g.order_code) AS order_code,
+    o.buyer_id,
+    COALESCE(o.buyer_name, g.buyer_name) AS buyer_name,
+    COALESCE(o.buyer_phone, g.buyer_phone) AS buyer_phone,
+    COALESCE(o.buyer_email, g.buyer_email, '') AS buyer_email,
+    COALESCE(o.delivery_city, g.delivery_city) AS delivery_city,
+    COALESCE(o.delivery_country, g.delivery_country, 'Ethiopia') AS delivery_country,
+    COALESCE(o.delivery_address, g.delivery_address, '') AS delivery_address,
+    COALESCE(o.shipping_method, g.shipping_method, 'standard') AS shipping_method,
+    COALESCE(o.currency, g.currency, 'ETB') AS currency,
+    COALESCE(o.subtotal_etb, g.subtotal_etb, 0) AS subtotal_etb,
+    COALESCE(o.shipping_fee_etb, g.shipping_fee_etb, 0) AS shipping_fee_etb,
+    COALESCE(o.total_etb, g.total_etb, 0) AS total_etb,
+    COALESCE(o.payment_method, g.payment_method, 'cod') AS payment_method,
+    COALESCE(o.payment_reference, g.payment_reference, '') AS payment_reference,
+    COALESCE(o.payment_status, 'pending') AS payment_status,
+    COALESCE(o.order_status, 'pending') AS order_status,
+    COALESCE(et.status, g.escrow_status, 'pending_payment') AS escrow_status,
+    COALESCE(et.telebirr_cbe_ref, o.payment_reference, g.payment_reference, '') AS telebirr_cbe_ref,
+    COALESCE(et.status_note, '') AS escrow_note,
+    COALESCE(o.items, g.items, '[]'::jsonb) AS items,
+    COALESCE(o.created_at, g.created_at) AS created_at,
+    COALESCE(o.updated_at, g.updated_at) AS updated_at
+  FROM public.orders o
+  FULL OUTER JOIN public.guest_orders g
+    ON upper(o.order_code) = upper(g.order_code)
+  LEFT JOIN LATERAL (
+    SELECT t.status, t.telebirr_cbe_ref, t.status_note
+      FROM public.escrow_transactions t
+     WHERE upper(t.order_code) = upper(COALESCE(o.order_code, g.order_code))
+     ORDER BY t.created_at DESC
+     LIMIT 1
+  ) et ON TRUE
+  WHERE upper(COALESCE(o.order_code, g.order_code)) = v_code
+    AND (
+      (COALESCE(o.buyer_email, g.buyer_email) IS NOT NULL AND lower(trim(COALESCE(o.buyer_email, g.buyer_email))) = v_contact_raw)
+      OR (
+        length(v_norm_suffix) = 9
+        AND right(regexp_replace(COALESCE(o.buyer_phone, g.buyer_phone, ''), '\D', '', 'g'), 9) = v_norm_suffix
+      )
+    )
+  LIMIT 1;
 END;
 $$;
 
@@ -236,6 +427,8 @@ GRANT EXECUTE ON FUNCTION public.track_guest_order(TEXT, TEXT) TO anon, authenti
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.listings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guest_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.escrow_transactions ENABLE ROW LEVEL SECURITY;
 
 -- Profiles policies
 DROP POLICY IF EXISTS "Public can view seller profile badges" ON public.profiles;
@@ -289,6 +482,32 @@ DROP POLICY IF EXISTS "Buyers can view own orders" ON public.orders;
 CREATE POLICY "Buyers can view own orders"
   ON public.orders FOR SELECT
   USING (auth.uid() IS NOT NULL AND buyer_id = auth.uid());
+
+-- Guest Orders policies (insert open for guest checkout; reads go through track_guest_order RPC)
+DROP POLICY IF EXISTS "Guests can insert guest orders" ON public.guest_orders;
+CREATE POLICY "Guests can insert guest orders"
+  ON public.guest_orders FOR INSERT
+  WITH CHECK (TRUE);
+
+-- Escrow Transactions policies
+DROP POLICY IF EXISTS "Buyers and guests can create escrow transactions" ON public.escrow_transactions;
+CREATE POLICY "Buyers and guests can create escrow transactions"
+  ON public.escrow_transactions FOR INSERT
+  WITH CHECK (
+    (buyer_id IS NULL OR buyer_id = auth.uid())
+    AND status IN ('pending_payment', 'funds_held')
+  );
+
+DROP POLICY IF EXISTS "Participants can view own escrow transactions" ON public.escrow_transactions;
+CREATE POLICY "Participants can view own escrow transactions"
+  ON public.escrow_transactions FOR SELECT
+  USING (auth.uid() IS NOT NULL AND (buyer_id = auth.uid() OR seller_id = auth.uid()));
+
+DROP POLICY IF EXISTS "Participants can advance own escrow state" ON public.escrow_transactions;
+CREATE POLICY "Participants can advance own escrow state"
+  ON public.escrow_transactions FOR UPDATE
+  USING (auth.uid() IS NOT NULL AND (buyer_id = auth.uid() OR seller_id = auth.uid()))
+  WITH CHECK (auth.uid() IS NOT NULL AND (buyer_id = auth.uid() OR seller_id = auth.uid()));
 
 -- 6. SUPABASE STORAGE BUCKET: listing-images
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

@@ -9,6 +9,7 @@ import {
   Coins,
   Compass,
   FolderOpen,
+  GitFork,
   Globe2,
   Handshake,
   Layers,
@@ -35,6 +36,8 @@ import { COPY } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { MoneyRadarNavButton } from './MoneyRadarIcon';
 import { Findit2070Icon } from './Findit2070Icon';
+import { VentureFoundryIcon } from './VentureFoundryIcon';
+import { PropertyGuardianIcon } from './PropertyGuardianIcon';
 import { DataSaverToggle } from './NextGenMarketplaceFeatures';
 
 export type ActiveTab =
@@ -48,6 +51,10 @@ export type ActiveTab =
   | 'findit-empire'
   | 'findit-civilization'
   | 'findit-infinity'
+  | 'findit-ai-world'
+  | 'findit-venture-foundry'
+  | 'property'
+  | 'wealth-ecosystem'
   | 'cashflow-first'
   | 'ai-corporation'
   | 'motorcycles-spare-parts'
@@ -118,6 +125,8 @@ interface TopBarProps {
   onOpenLiveEarning?: () => void;
   onOpenFindit2070?: () => void;
   onOpenCustomize?: () => void;
+  countryFilter?: string;
+  onChangeCountry?: (country: string) => void;
   hiddenIconIds?: string[];
   uiMode?: 'compact' | 'expanded';
 }
@@ -185,6 +194,8 @@ export function TopBar({
   onOpenLiveEarning,
   onOpenFindit2070,
   onOpenCustomize,
+  countryFilter = 'All',
+  onChangeCountry,
   hiddenIconIds = [],
   uiMode = 'expanded',
 }: TopBarProps) {
@@ -308,6 +319,42 @@ export function TopBar({
       active: activeTab === 'findit-infinity',
       onClick: () => onTabChange('findit-infinity'),
       title: 'FINDIT ∞ — The World Engine (Child No. 3)',
+    },
+    {
+      id: 'findit-ai-world',
+      label: 'AI WORLD',
+      icon: GitFork,
+      accent: 'champagne',
+      active: activeTab === 'findit-ai-world',
+      onClick: () => onTabChange('findit-ai-world'),
+      title: 'FINDIT AI WORLD — Wealth Creation & Intelligent Parenthood (Child No. 4)',
+    },
+    {
+      id: 'findit-venture-foundry',
+      label: 'Venture Foundry',
+      icon: VentureFoundryIcon,
+      accent: 'champagne',
+      active: activeTab === 'findit-venture-foundry',
+      onClick: () => onTabChange('findit-venture-foundry'),
+      title: 'FINDIT VENTURE FOUNDRY — Commercial Ventures (Child No. 5)',
+    },
+    {
+      id: 'property',
+      label: 'PROPERTY & ASSETS',
+      icon: PropertyGuardianIcon,
+      accent: 'champagne',
+      active: activeTab === 'property',
+      onClick: () => onTabChange('property'),
+      title: 'PROPERTY & ASSETS — FINDIT PERSONAL WEALTH & ASSET EMPIRE (Child No. 6)',
+    },
+    {
+      id: 'wealth-ecosystem',
+      label: 'WEALTH 8–∞',
+      icon: Activity,
+      accent: 'turquoise',
+      active: activeTab === 'wealth-ecosystem',
+      onClick: () => onTabChange('wealth-ecosystem'),
+      title: "Owner's Command Center, Continuous Wealth Cycle & Children 8 to Infinity",
     },
     {
       id: 'ai-corporation',
@@ -446,7 +493,7 @@ export function TopBar({
       : []),
   ];
 
-  const allRibbonEntries = [...mobilityAndCommerce, ...intelligenceAndRevenue];
+  const marketplaceCountries = ['All', 'Ethiopia', 'Kenya', 'UAE', 'China', 'Germany', 'United Kingdom', 'United States'];
 
   const renderRibbonButton = (entry: RibbonEntry) => {
     const Icon = entry.icon;
@@ -483,17 +530,17 @@ export function TopBar({
   };
 
   return (
-    <div className="w-full">
+    <div className="w-full max-w-full overflow-x-clip">
       {/* LAYER 1 — THE UTILITY STRIP */}
       <div className="bg-[#0B100D] text-[#C5CCC7] border-b border-white/[0.06]">
-        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 h-8 flex items-center justify-between gap-3 text-[11px]">
+        <div className="max-w-[1400px] mx-auto px-2.5 sm:px-6 min-h-8 py-1 flex items-center justify-between gap-2 text-[11px] overflow-x-auto luxury-ribbon-scroll">
           <p className="hidden lg:block tracking-[0.04em] text-[#9BA49E] truncate whitespace-nowrap">
             {isAm
               ? 'FINDIT ETHIO — የወደፊት ግኝት · አዲስ አበባ · አርባ ምንጭ · ሀዋሳ'
-              : 'FINDIT ETHIO — The Future of Discovery · Addis Ababa · Arba Minch · Hawassa'}
+              : 'FINDIT ETHIO — The Future of Discovery · Ethiopia & Global Markets'}
           </p>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={onToggleLanguage}
@@ -505,7 +552,7 @@ export function TopBar({
 
             <span className="h-3 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
-            <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Currency selector">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0" role="group" aria-label="Currency selector">
               {(['ETB', 'USD', 'EUR'] as CurrencyCode[]).map((c) => (
                 <button
                   key={c}
@@ -521,6 +568,27 @@ export function TopBar({
                 </button>
               ))}
             </div>
+
+            {onChangeCountry && (
+              <>
+                <span className="h-3 w-px bg-white/15 shrink-0" aria-hidden="true" />
+                <label className="inline-flex items-center gap-1 shrink-0 text-[10px] text-[#DFC48C]">
+                  <Globe2 className="w-3 h-3 stroke-[1.6] shrink-0" />
+                  <select
+                    value={countryFilter || 'All'}
+                    onChange={(e) => onChangeCountry(e.target.value)}
+                    aria-label="Select Global or Local Market"
+                    className="bg-transparent text-[10px] font-mono text-[#E6E2D8] hover:text-[#DFC48C] outline-none cursor-pointer pr-1"
+                  >
+                    {marketplaceCountries.map((countryName) => (
+                      <option key={countryName} value={countryName} className="bg-[#0B100D] text-[#E6E2D8]">
+                        {countryName === 'All' ? (isAm ? 'ሁሉም ገበያዎች' : 'All Markets') : countryName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
 
             <span className="h-3 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
@@ -542,7 +610,7 @@ export function TopBar({
             </button>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <DataSaverToggle language={language} />
 
             {onOpenSafetyTips && (
@@ -552,7 +620,7 @@ export function TopBar({
                 className="inline-flex items-center gap-1 text-[#C5CCC7] hover:text-[#DFC48C] transition-colors whitespace-nowrap shrink-0 text-[10px] cursor-pointer"
               >
                 <ShieldCheck className="w-3 h-3 stroke-[1.6] text-[#6FB5AC]" />
-                <span>{isAm ? 'ደህንነት' : 'Safety'}</span>
+                <span className="hidden xs:inline sm:inline">{isAm ? 'ደህንነት' : 'Safety'}</span>
               </button>
             )}
 
@@ -573,9 +641,9 @@ export function TopBar({
 
       {/* LAYER 2 — THE SIGNATURE BRAND HEADER */}
       <div className="sticky top-0 z-40 bg-[#F7F4EE]/95 dark:bg-[#0B100D]/95 backdrop-blur-md hairline-b">
-        <header className="max-w-[1400px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <header className="max-w-[1400px] mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           {/* Brand Identity */}
-          <div className="flex items-center gap-3 min-w-0 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
             <button
               type="button"
               onClick={onOpenSideMenu}
@@ -591,11 +659,11 @@ export function TopBar({
                 e.preventDefault();
                 onTabChange('marketplace');
               }}
-              className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
+              className="inline-flex items-center gap-2 whitespace-nowrap shrink min-w-0 group"
               aria-label="FINDIT ETHIO Home"
             >
-              <BrandMark className="w-8 h-8 shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
-              <span className="font-display text-lg sm:text-[21px] font-semibold tracking-[-0.015em] text-[#0F291E] dark:text-[#F7F4EE]">
+              <BrandMark className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
+              <span className="font-display text-base sm:text-[21px] font-semibold tracking-[-0.015em] text-[#0F291E] dark:text-[#F7F4EE] truncate">
                 FINDIT <span className="text-[#A48136] dark:text-[#DFC48C]">ETHIO</span>
               </span>
             </a>
@@ -646,6 +714,21 @@ export function TopBar({
             >
               <Findit2070Icon className="w-5 h-5 shrink-0" />
               <span className="hidden lg:inline">2070</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onTabChange('property')}
+              title="PROPERTY & ASSETS — FINDIT Personal Wealth & Asset Empire (Child No. 6)"
+              aria-label="Open Property and Assets Empire"
+              className={`inline-flex items-center gap-1.5 h-9 px-2 sm:px-3 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'property'
+                  ? 'bg-[#0B1F17] text-[#DFC48C] border-[#C5A059]'
+                  : 'text-[#0F291E] dark:text-[#DFC48C] border-[#C5A059]/55 hover:bg-[#C5A059]/12'
+              }`}
+            >
+              <PropertyGuardianIcon className="w-5 h-5 shrink-0" />
+              <span className="hidden xl:inline">PROPERTY &amp; ASSETS</span>
             </button>
 
             <button
@@ -775,36 +858,77 @@ export function TopBar({
           </button>
         </div>
 
-        {/* Expandable Architectural Feature Tray (mobile & desktop quick overview) */}
+        {/* Expandable Architectural Feature Tray (grouped cleanly for mobile & desktop) */}
         {ribbonExpanded && (
-          <div className="border-t border-white/10 bg-[#0B1913] dark:bg-[#09110E]">
-            <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-              {allRibbonEntries.map((entry) => {
-                const Icon = entry.icon;
-                const isActive = Boolean(entry.active);
-                return (
-                  <button
-                    key={`tray-${entry.id}`}
-                    type="button"
-                    onClick={() => {
-                      entry.onClick();
-                      setRibbonExpanded(false);
-                    }}
-                    className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer ${
-                      isActive
-                        ? 'border-[#C5A059] bg-[#163427] text-[#F7F4EE]'
-                        : 'border-white/[0.08] bg-white/[0.02] text-[#CFD6D1] hover:border-[#C5A059]/60 hover:text-[#F7F4EE]'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-3.5 h-3.5 stroke-[1.5] shrink-0 ${
-                        entry.accent === 'turquoise' ? 'text-[#6FB5AC]' : 'text-[#C5A059]'
-                      }`}
-                    />
-                    <span className="truncate">{entry.label}</span>
-                  </button>
-                );
-              })}
+          <div className="border-t border-white/10 bg-[#0B1913] dark:bg-[#09110E] max-h-[70vh] overflow-y-auto">
+            <div className="max-w-[1400px] mx-auto px-3 sm:px-6 py-4 space-y-4">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#DFC48C] mb-2">
+                  {isAm ? 'ግብይት እና ተሽከርካሪዎች' : 'Shopping, Mobility & Global Markets'}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                  {mobilityAndCommerce.map((entry) => {
+                    const Icon = entry.icon;
+                    const isActive = Boolean(entry.active);
+                    return (
+                      <button
+                        key={`tray-${entry.id}`}
+                        type="button"
+                        onClick={() => {
+                          entry.onClick();
+                          setRibbonExpanded(false);
+                        }}
+                        className={`flex items-center gap-2 px-3 py-2.5 min-h-[42px] rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-[#C5A059] bg-[#163427] text-[#F7F4EE]'
+                            : 'border-white/[0.08] bg-white/[0.02] text-[#CFD6D1] hover:border-[#C5A059]/60 hover:text-[#F7F4EE]'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-3.5 h-3.5 stroke-[1.5] shrink-0 ${
+                            entry.accent === 'turquoise' ? 'text-[#6FB5AC]' : 'text-[#C5A059]'
+                          }`}
+                        />
+                        <span className="truncate">{entry.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="border-t border-white/10 pt-3">
+                <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#6FB5AC] mb-2">
+                  {isAm ? 'የAI ልጆች እና የንግድ ሞተሮች' : 'FINDIT Smart Children & Business Systems'}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                  {intelligenceAndRevenue.map((entry) => {
+                    const Icon = entry.icon;
+                    const isActive = Boolean(entry.active);
+                    return (
+                      <button
+                        key={`tray-${entry.id}`}
+                        type="button"
+                        onClick={() => {
+                          entry.onClick();
+                          setRibbonExpanded(false);
+                        }}
+                        className={`flex items-center gap-2 px-3 py-2.5 min-h-[42px] rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-[#C5A059] bg-[#163427] text-[#F7F4EE]'
+                            : 'border-white/[0.08] bg-white/[0.02] text-[#CFD6D1] hover:border-[#C5A059]/60 hover:text-[#F7F4EE]'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-3.5 h-3.5 stroke-[1.5] shrink-0 ${
+                            entry.accent === 'turquoise' ? 'text-[#6FB5AC]' : 'text-[#C5A059]'
+                          }`}
+                        />
+                        <span className="truncate">{entry.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         )}

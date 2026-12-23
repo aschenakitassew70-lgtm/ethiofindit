@@ -24,6 +24,7 @@ import {
   syncShareableOpportunityToFirestore,
 } from '../services/firestoreFirstMoney';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface GoldenPriorityItem {
   rank: number;
@@ -212,12 +213,15 @@ export function FirstMoneyHunterPortal({
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers.Authorization = `Bearer ${authToken}`;
-      const res = await fetch('/api/first-money/overview', { headers });
-      const json = (await res.json().catch(() => null)) as FirstMoneyOverviewPayload | null;
-      if (!res.ok || !json?.ok) {
-        setErrorMsg('Failed to load Next Customer Hunter state.');
+      const res = await safeFetchJson<FirstMoneyOverviewPayload>('/api/first-money/overview', { headers });
+      if (!res.ok || !res.data?.ok) {
+        setErrorMsg(
+          res.isMissingEndpoint
+            ? 'Next Customer Hunter API is offline on static cloud mode (coming soon).'
+            : res.error || 'Failed to load Next Customer Hunter state.',
+        );
       } else {
-        setData(json);
+        setData(res.data);
       }
     } catch {
       setErrorMsg('Network error loading First Money Engine.');
@@ -239,23 +243,26 @@ export function FirstMoneyHunterPortal({
     }
     setBusyAction('partner-submit');
     try {
-      const res = await fetch('/api/first-money/partners', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          businessName: pBusiness.trim(),
-          city: pCity.trim(),
-          productScope: pScope.trim(),
-          agreedCommissionPct: Number(pPct) || 5,
-          commissionPayer: pPayer,
-          contactInfo: pContact.trim(),
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        setPMsg(json?.error || 'Could not submit partner request.');
+      const res = await safeFetchJson<{ ok?: boolean; partnerUid: string; referralCode: string; message: string; error?: string }>(
+        '/api/first-money/partners',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            businessName: pBusiness.trim(),
+            city: pCity.trim(),
+            productScope: pScope.trim(),
+            agreedCommissionPct: Number(pPct) || 5,
+            commissionPayer: pPayer,
+            contactInfo: pContact.trim(),
+          }),
+        },
+      );
+      if (!res.ok || !res.data?.ok) {
+        setPMsg(res.error || 'Could not submit partner request.');
         return;
       }
+      const json = res.data;
       await syncFirstMoneyPartnerToFirestore({
         partner_uid: json.partnerUid,
         business_name: pBusiness.trim(),
@@ -281,7 +288,7 @@ export function FirstMoneyHunterPortal({
     if (!authToken) return;
     setBusyAction(`partner-${uid}`);
     try {
-      const res = await fetch(`/api/first-money/partners/${encodeURIComponent(uid)}/decide`, {
+      const res = await safeFetchJson<{ ok?: boolean }>(`/api/first-money/partners/${encodeURIComponent(uid)}/decide`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -289,12 +296,11 @@ export function FirstMoneyHunterPortal({
         },
         body: JSON.stringify({ status }),
       });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) {
+      if (res.ok && res.data?.ok) {
         onNotify?.(`Partner ${uid} updated to ${status}`);
         await loadOverview();
       } else {
-        onNotify?.(json?.error || 'Action failed.');
+        onNotify?.(res.error || 'Action failed.');
       }
     } finally {
       setBusyAction('');
@@ -305,15 +311,17 @@ export function FirstMoneyHunterPortal({
     if (!authToken) return;
     setBusyAction(`opp-${opp.opp_slug}`);
     try {
-      const res = await fetch(`/api/first-money/opportunities/${encodeURIComponent(opp.opp_slug)}/approve`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ ok?: boolean }>(
+        `/api/first-money/opportunities/${encodeURIComponent(opp.opp_slug)}/approve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
         },
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) {
+      );
+      if (res.ok && res.data?.ok) {
         await syncShareableOpportunityToFirestore({
           opp_slug: opp.opp_slug,
           opp_uid: opp.opp_uid,
@@ -330,7 +338,7 @@ export function FirstMoneyHunterPortal({
         onNotify?.(`Published /opportunity/${opp.opp_slug} and generated WhatsApp/FB/SEO drafts.`);
         await loadOverview();
       } else {
-        onNotify?.(json?.error || 'Approval failed.');
+        onNotify?.(res.error || 'Approval failed.');
       }
     } finally {
       setBusyAction('');
@@ -341,16 +349,18 @@ export function FirstMoneyHunterPortal({
     if (!authToken) return;
     setBusyAction(`camp-${draftUid}`);
     try {
-      const res = await fetch(`/api/first-money/campaigns/${encodeURIComponent(draftUid)}/approve`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) {
+      const res = await safeFetchJson<{ ok?: boolean }>(
+        `/api/first-money/campaigns/${encodeURIComponent(draftUid)}/approve`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+        },
+      );
+      if (res.ok && res.data?.ok) {
         onNotify?.(`Campaign draft ${draftUid} approved for sharing.`);
         await loadOverview();
       } else {
-        onNotify?.(json?.error || 'Approval failed.');
+        onNotify?.(res.error || 'Approval failed.');
       }
     } finally {
       setBusyAction('');
@@ -366,24 +376,26 @@ export function FirstMoneyHunterPortal({
     }
     setBusyAction(`inq-${inquiryUid}`);
     try {
-      const res = await fetch(`/api/first-money/inquiries/${encodeURIComponent(inquiryUid)}/advance`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ ok?: boolean }>(
+        `/api/first-money/inquiries/${encodeURIComponent(inquiryUid)}/advance`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            closingStage: nextStage,
+            paymentReference: payRef,
+            paymentGateway: 'Telebirr / Bank Escrow',
+          }),
         },
-        body: JSON.stringify({
-          closingStage: nextStage,
-          paymentReference: payRef,
-          paymentGateway: 'Telebirr / Bank Escrow',
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) {
+      );
+      if (res.ok && res.data?.ok) {
         onNotify?.(`Inquiry ${inquiryUid} moved to ${nextStage}`);
         await loadOverview();
       } else {
-        onNotify?.(json?.error || 'Stage update blocked.');
+        onNotify?.(res.error || 'Stage update blocked.');
       }
     } finally {
       setBusyAction('');
@@ -397,7 +409,7 @@ export function FirstMoneyHunterPortal({
       setAlertFeedback('Opt-in consent checkbox is required.');
       return;
     }
-    const res = await fetch('/api/first-money/alerts', {
+    const res = await safeFetchJson<{ ok?: boolean; message?: string }>('/api/first-money/alerts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -408,15 +420,14 @@ export function FirstMoneyHunterPortal({
         consentGranted: true,
       }),
     });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.ok) {
-      setAlertFeedback(json.message);
+    if (res.ok && res.data?.ok) {
+      setAlertFeedback(res.data.message || 'Alert saved.');
       setAlertQuery('');
       setAlertContact('');
       setAlertConsent(false);
       await loadOverview();
     } else {
-      setAlertFeedback(json?.error || 'Could not save alert.');
+      setAlertFeedback(res.error || 'Could not save alert.');
     }
   }
 

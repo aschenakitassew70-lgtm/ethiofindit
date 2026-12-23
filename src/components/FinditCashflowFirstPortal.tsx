@@ -11,8 +11,10 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Wallet,
 } from 'lucide-react';
+import { fetchSupabasePortalSnapshot, safeFetchJson } from '../lib/safeFetch';
 import type { LanguageCode } from '../types/marketplace';
 
 export interface FinditCashflowFirstPortalProps {
@@ -91,6 +93,7 @@ export function FinditCashflowFirstPortal({
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [betaSnapshotListings, setBetaSnapshotListings] = useState<number>(0);
 
   // Forms
   const [oppForm, setOppForm] = useState({
@@ -156,21 +159,21 @@ export function FinditCashflowFirstPortal({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const r = await fetch('/api/cashflow-first/overview');
-      const d = await r.json();
-      if (!r.ok || !d?.ok) throw new Error(d?.error || 'Could not load Cashflow First.');
+    const res = await safeFetchJson<OverviewData & { ok?: boolean; error?: string }>('/api/cashflow-first/overview');
+    if (res.ok && res.data && res.data.ok !== false) {
+      const d = res.data;
       setData(d as OverviewData);
       setTargetForm({
-        monthly_revenue_target_etb: String(d.wealth.monthly_revenue_target_etb ?? 100000),
-        monthly_profit_target_etb: String(d.wealth.monthly_profit_target_etb ?? 60000),
-        first_milestone_etb: String(d.wealth.first_milestone_etb ?? 10000),
+        monthly_revenue_target_etb: String(d.wealth?.monthly_revenue_target_etb ?? 100000),
+        monthly_profit_target_etb: String(d.wealth?.monthly_profit_target_etb ?? 60000),
+        first_milestone_etb: String(d.wealth?.first_milestone_etb ?? 10000),
       });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reach Cashflow First API.');
-    } finally {
-      setLoading(false);
+    } else {
+      const snap = await fetchSupabasePortalSnapshot();
+      setBetaSnapshotListings(snap.totalActiveListings);
+      setError('coming_soon_beta');
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -484,7 +487,20 @@ export function FinditCashflowFirstPortal({
         )}
 
         {error && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs text-amber-200">{error}</div>
+          <div className="rounded-xl border border-[#C5A059]/40 bg-[#101713] p-5 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C5A059]/20 border border-[#C5A059]/40 px-2.5 py-0.5 text-[11px] font-mono uppercase text-[#DFC48C]">
+                <Sparkles className="w-3 h-3" />
+                Coming Soon / Beta
+              </span>
+              <span className="text-xs text-[#6FB5AC] font-mono">
+                {betaSnapshotListings} live marketplace listings synced via Supabase
+              </span>
+            </div>
+            <p className="text-xs text-[#C8D4CE] leading-relaxed">
+              Cashflow First automated ledger &amp; 7-Day worker automation is in Beta on static cloud hosting. Core marketplace buying, selling, Telebirr escrow, and Motor Exchange remain 100% live.
+            </p>
+          </div>
         )}
       </section>
 

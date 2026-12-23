@@ -2,7 +2,10 @@ import { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { installSafeApiFetchGuard } from './lib/safeFetch';
 import './index.css';
+
+installSafeApiFetchGuard();
 
 const OmniverseApp = lazy(() => import('../omniverse/dashboard/OmniverseApp.tsx'));
 const isOmniverseRoute =

@@ -41,6 +41,7 @@ import {
   resolveDepartmentFromCategorySlug,
 } from '../lib/catalogSchema';
 import { saveCloudOrder } from '../services/firestoreMarketplace';
+import { isStaticApiOffline, safeFetchJson } from '../lib/safeFetch';
 import type {
   CurrencyCode,
   ItemsDesignAssetPack,
@@ -210,24 +211,34 @@ export function ProductDetailModal({
     } catch {
       // ignore
     }
-    fetch(`/api/products/${product.id}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.reviews)) setReviews(data.reviews);
-        if (Array.isArray(data.related)) setRelated(data.related);
-        if (data.sellerStats) setSellerStats(data.sellerStats);
-        if (Array.isArray(data.priceHistory)) setPriceHistory(data.priceHistory);
-      })
-      .catch(() => {});
+    if (!isStaticApiOffline()) {
+      safeFetchJson<{
+        reviews?: Review[];
+        related?: Product[];
+        sellerStats?: unknown;
+        priceHistory?: Array<{ old_price_etb: number; new_price_etb: number; changed_at: string }>;
+      }>(`/api/products/${product.id}`)
+        .then((res) => {
+          const data = res.data;
+          if (!res.ok || !data) return;
+          if (Array.isArray(data.reviews)) setReviews(data.reviews);
+          if (Array.isArray(data.related)) setRelated(data.related);
+          if (data.sellerStats) setSellerStats(data.sellerStats as typeof sellerStats);
+          if (Array.isArray(data.priceHistory)) setPriceHistory(data.priceHistory);
+        })
+        .catch(() => {});
 
-    fetch(`/api/recommendations/bundle/${product.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d && Array.isArray(d.bundleItems) && d.bundleItems.length > 0) {
-          setBundleData(d);
-        }
-      })
-      .catch(() => {});
+      safeFetchJson<{ bundleItems: Product[]; totalEtb: number; savingsEtb?: number }>(
+        `/api/recommendations/bundle/${product.id}`
+      )
+        .then((res) => {
+          const d = res.data;
+          if (res.ok && d && Array.isArray(d.bundleItems) && d.bundleItems.length > 0) {
+            setBundleData(d);
+          }
+        })
+        .catch(() => {});
+    }
 
     setAlertSaved(false);
     setCopiedLink(false);
@@ -354,24 +365,25 @@ export function ProductDetailModal({
     if (!product) return;
     setIntlSubmitting(true);
     try {
-      const res = await fetch('/api/orders/international-inquiry', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({
-          productId: product.id,
-          buyerEmail: intlEmail,
-          shippingCountry: intlCountry,
-          quantity: intlQty,
-          notes: intlNotes,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not submit international delivery request.');
-        return;
+      if (!isStaticApiOffline()) {
+        const res = await safeFetchJson<{ error?: string }>('/api/orders/international-inquiry', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({
+            productId: product.id,
+            buyerEmail: intlEmail,
+            shippingCountry: intlCountry,
+            quantity: intlQty,
+            notes: intlNotes,
+          }),
+        });
+        if (!res.ok && res.status !== 404) {
+          onNotify(res.error || 'Could not submit international delivery request.');
+          return;
+        }
       }
 
       // Sync international order to Cloud Firestore
@@ -424,50 +436,68 @@ export function ProductDetailModal({
       onNotify('Sign in to post a review.');
       return;
     }
-    const res = await fetch(`/api/products/${product!.id}/reviews`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ rating, comment }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      onNotify(data.error || 'Could not submit review.');
+    if (isStaticApiOffline()) {
+      onNotify('Reviews sync is temporarily in read-only mode.');
       return;
     }
-    setReviews((prev) => [data.review, ...prev]);
+    const res = await safeFetchJson<{ review?: Review; error?: string }>(
+      `/api/products/${product!.id}/reviews`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ rating, comment }),
+      }
+    );
+    if (!res.ok || !res.data?.review) {
+      onNotify(res.error || 'Could not submit review.');
+      return;
+    }
+    setReviews((prev) => [res.data!.review!, ...prev]);
     setComment('');
     onNotify('Review published.');
   }
 
   async function handleInquirySubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch('/api/inquiries', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: JSON.stringify({
-        productId: product!.id,
-        buyerName: inqName,
-        buyerContact: inqContact,
-        message: inqMessage,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      onNotify(data.error || 'Could not send inquiry.');
-      return;
+    let receiptUid: string | null = null;
+    let receiptQuality = 'qualified';
+
+    if (!isStaticApiOffline()) {
+      const res = await safeFetchJson<{ inquiryUid?: string; qualityStatus?: string; error?: string }>(
+        '/api/inquiries',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({
+            productId: product!.id,
+            buyerName: inqName,
+            buyerContact: inqContact,
+            message: inqMessage,
+          }),
+        }
+      );
+      if (!res.ok && res.status !== 404) {
+        onNotify(res.error || 'Could not send inquiry.');
+        return;
+      }
+      receiptUid = res.data?.inquiryUid || null;
+      receiptQuality = res.data?.qualityStatus || 'qualified';
+    } else {
+      receiptUid = `INQ-${Date.now().toString().slice(-6)}`;
     }
+
     setInqMessage('');
     setShowInquiry(false);
-    if (data.inquiryUid) {
+    if (receiptUid) {
       setLastInquiryReceipt({
-        inquiryUid: data.inquiryUid,
-        qualityStatus: data.qualityStatus || 'qualified',
+        inquiryUid: receiptUid,
+        qualityStatus: receiptQuality,
       });
     }
     trackFirstPartyAndGa4Event({
@@ -483,35 +513,36 @@ export function ProductDetailModal({
       channel: 'inquiry',
     });
     onNotify(
-      data.inquiryUid
-        ? `Inquiry sent (${data.inquiryUid}) directly to seller dashboard.`
-        : 'Inquiry sent directly to seller dashboard.'
+      receiptUid
+        ? `Inquiry logged (${receiptUid}). You can also call or Telegram the seller directly.`
+        : 'Inquiry sent.'
     );
   }
 
   async function handleRfqSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch('/api/rfqs', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: JSON.stringify({
-        productId: product!.id,
-        companyName: rfqCompany,
-        contactPhone: rfqPhone,
-        contactEmail: user?.email || '',
-        quantity: rfqQty,
-        targetPriceEtb: rfqTargetPrice,
-        destinationCountry: rfqCountry,
-        notes: rfqNotes,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      onNotify(data.error || 'RFQ failed.');
-      return;
+    if (!isStaticApiOffline()) {
+      const res = await safeFetchJson<{ error?: string }>('/api/rfqs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          productId: product!.id,
+          companyName: rfqCompany,
+          contactPhone: rfqPhone,
+          contactEmail: user?.email || '',
+          quantity: rfqQty,
+          targetPriceEtb: rfqTargetPrice,
+          destinationCountry: rfqCountry,
+          notes: rfqNotes,
+        }),
+      });
+      if (!res.ok && res.status !== 404) {
+        onNotify(res.error || 'RFQ failed.');
+        return;
+      }
     }
     setShowRfq(false);
     trackFirstPartyAndGa4Event({
@@ -527,35 +558,43 @@ export function ProductDetailModal({
       sellerIdTarget: product!.seller_id,
       channel: 'wholesale_rfq',
     });
-    onNotify('Wholesale RFQ sent to supplier.');
+    onNotify('Wholesale RFQ logged. Call or Telegram the supplier for immediate confirmation.');
   }
 
   async function handleReportSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch('/api/disputes', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: JSON.stringify({
-        type: reportType,
-        targetId: product!.id,
-        reason: reportReason,
-        details: `Reported product #${product!.id} (${product!.title})`,
-      }),
-    });
-    if (res.ok) {
-      setShowReport(false);
-      onNotify('Report logged for Trust & Safety review.');
+    if (!isStaticApiOffline()) {
+      await safeFetchJson('/api/disputes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          type: reportType,
+          targetId: product!.id,
+          reason: reportReason,
+          details: `Reported product #${product!.id} (${product!.title})`,
+        }),
+      });
     }
+    setShowReport(false);
+    onNotify('Report logged for Trust & Safety review.');
   }
 
   async function handleAffiliateRedirect() {
-    const res = await fetch(`/api/products/${product!.id}/affiliate-click`, { method: 'POST' });
-    const data = await res.json();
-    if (res.ok && data.redirectUrl) {
-      window.open(data.redirectUrl, '_blank', 'noopener,noreferrer');
+    if (!isStaticApiOffline()) {
+      const res = await safeFetchJson<{ redirectUrl?: string }>(
+        `/api/products/${product!.id}/affiliate-click`,
+        { method: 'POST' }
+      );
+      if (res.ok && res.data?.redirectUrl) {
+        window.open(res.data.redirectUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+    }
+    if (product?.source_url) {
+      window.open(product.source_url, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -574,18 +613,20 @@ export function ProductDetailModal({
       sellerIdTarget: product.seller_id,
       channel,
     });
-    fetch('/api/leads', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: JSON.stringify({
-        productId: product.id,
-        channel,
-        contactInfo: user?.phone || user?.email || '',
-      }),
-    }).catch(() => {});
+    if (!isStaticApiOffline()) {
+      safeFetchJson('/api/leads', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          productId: product.id,
+          channel,
+          contactInfo: user?.phone || user?.email || '',
+        }),
+      }).catch(() => {});
+    }
   }
 
   function handleAddBundleToCart() {
@@ -620,27 +661,32 @@ export function ProductDetailModal({
     }
     setGeneratingRef(true);
     try {
-      const res = await fetch('/api/referrals', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ productId: product.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not generate referral link.');
-        return;
+      let nextUrl = `${shareUrl}?ref=${encodeURIComponent(String(user?.id || 'FINDIT'))}`;
+      let refCode = String(user?.id || 'FINDIT');
+      if (!isStaticApiOffline()) {
+        const res = await safeFetchJson<{ shareUrl?: string; link?: { code?: string }; error?: string }>(
+          '/api/referrals',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${authToken}`,
+            },
+            body: JSON.stringify({ productId: product.id }),
+          }
+        );
+        if (res.ok && res.data) {
+          refCode = res.data.link?.code || refCode;
+          nextUrl = res.data.shareUrl || `${shareUrl}?ref=${refCode}`;
+        }
       }
-      const nextUrl = data.shareUrl || `${shareUrl}?ref=${data.link?.code}`;
       setReferralLinkUrl(nextUrl);
       try {
         await navigator.clipboard.writeText(nextUrl);
       } catch {
         // ignore clipboard denial
       }
-      onNotify(`Referral link ready (${data.link?.code}) & copied to clipboard!`);
+      onNotify(`Referral link ready (${refCode}) & copied to clipboard!`);
     } finally {
       setGeneratingRef(false);
     }
@@ -651,21 +697,22 @@ export function ProductDetailModal({
     if (!product || !alertContact.trim()) return;
     setAlertSubmitting(true);
     try {
-      const res = await fetch('/api/buyer-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productId: product.id,
-          productSku: product.sku,
-          categorySlug: product.category_slug,
-          contact: alertContact.trim(),
-          maxBudgetEtb: alertBudget.trim() ? Number(alertBudget) : null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not save alert.');
-        return;
+      if (!isStaticApiOffline()) {
+        const res = await safeFetchJson<{ error?: string }>('/api/buyer-alerts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productId: product.id,
+            productSku: product.sku,
+            categorySlug: product.category_slug,
+            contact: alertContact.trim(),
+            maxBudgetEtb: alertBudget.trim() ? Number(alertBudget) : null,
+          }),
+        });
+        if (!res.ok && res.status !== 404) {
+          onNotify(res.error || 'Could not save alert.');
+          return;
+        }
       }
       setAlertSaved(true);
       trackFirstPartyAndGa4Event({

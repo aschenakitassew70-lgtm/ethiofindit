@@ -25,6 +25,7 @@ import { ClosingCommandBoard } from './ClosingCommandBoard';
 import { FinditMoneyIntelligence } from './FinditMoneyIntelligence';
 import { ChatGptInventoryDashboard } from './ChatGptInventoryDashboard';
 import { ChatGptInventoryAgentIcon } from './MotorcyclesSupermarketIcons';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface AiCommandCenterProps {
   user: MarketplaceUser | null;
@@ -260,15 +261,12 @@ export function AiCommandCenter({
     }
   }, [user]);
 
+  const [cloudMode, setCloudMode] = useState(false);
+
   const loadPublicFees = useCallback(async () => {
-    try {
-      const res = await fetch('/api/ai-command/public-fees');
-      if (res.ok) {
-        const d = await res.json();
-        setPublicFees(Array.isArray(d.fees) ? d.fees : []);
-      }
-    } catch {
-      // ignore non-fatal public fee fetch
+    const res = await safeFetchJson<{ fees?: FeeRow[] }>('/api/ai-command/public-fees');
+    if (res.ok && res.data) {
+      setPublicFees(Array.isArray(res.data.fees) ? res.data.fees : []);
     }
   }, []);
 
@@ -277,14 +275,19 @@ export function AiCommandCenter({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/admin/ai-command/overview', {
+      const res = await safeFetchJson<CommandOverview & { error?: string }>('/api/admin/ai-command/overview', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to load FINDIT AI COMMAND CENTER');
+      if (!res.ok || !res.data) {
+        if (res.isMissingEndpoint) {
+          setCloudMode(true);
+          return;
+        }
+        setError(res.error || 'Failed to load FINDIT AI COMMAND CENTER');
         return;
       }
+      setCloudMode(false);
+      const data = res.data;
       setOverview(data);
       if (data.operatingCosts) {
         setDailyBudgetInput(String(data.operatingCosts.dailyBudgetUsd ?? 5));
@@ -313,48 +316,43 @@ export function AiCommandCenter({
     patch: { permissionMode?: 'READ' | 'PROPOSE' | 'EXECUTE'; enabled?: boolean }
   ) {
     if (!authToken) return;
-    try {
-      const res = await fetch(`/api/admin/ai-command/agents/${encodeURIComponent(agentKey)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify(patch),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not update agent settings');
-        return;
-      }
-      onNotify('Agent permission updated.');
-      loadOverview();
-    } catch {
-      onNotify('Network error updating agent.');
+    const res = await safeFetchJson(`/api/admin/ai-command/agents/${encodeURIComponent(agentKey)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      onNotify(res.error || 'Could not update agent settings');
+      return;
     }
+    onNotify('Agent permission updated.');
+    loadOverview();
   }
 
   async function handleRunAgent(agentKey: string, forceRefresh = false) {
     if (!authToken) return;
     setRunningAgent(agentKey);
     try {
-      const res = await fetch(`/api/admin/ai-command/agents/${encodeURIComponent(agentKey)}/run`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+      const res = await safeFetchJson<{ cacheHit?: boolean; summary?: string }>(
+        `/api/admin/ai-command/agents/${encodeURIComponent(agentKey)}/run`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ forceRefresh }),
         },
-        body: JSON.stringify({ forceRefresh }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Agent execution blocked or failed');
+      );
+      if (!res.ok || !res.data) {
+        onNotify(res.error || 'Agent execution blocked or failed');
       } else {
-        onNotify(`${data.cacheHit ? 'Cached: ' : ''}${data.summary}`);
+        onNotify(`${res.data.cacheHit ? 'Cached: ' : ''}${res.data.summary}`);
       }
       loadOverview();
-    } catch {
-      onNotify('Network error running agent.');
     } finally {
       setRunningAgent(null);
     }
@@ -364,7 +362,7 @@ export function AiCommandCenter({
     if (!authToken) return;
     setRunningAll(true);
     try {
-      const res = await fetch('/api/admin/ai-command/run-all', {
+      const res = await safeFetchJson<{ results?: Array<{ ok?: boolean }> }>('/api/admin/ai-command/run-all', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -372,16 +370,13 @@ export function AiCommandCenter({
         },
         body: JSON.stringify({ forceRefresh }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || '12-Agent autonomous cycle failed');
+      if (!res.ok || !res.data) {
+        onNotify(res.error || '12-Agent autonomous cycle failed');
       } else {
-        const okCount = Array.isArray(data.results) ? data.results.filter((r: any) => r.ok).length : 0;
+        const okCount = Array.isArray(res.data.results) ? res.data.results.filter((r) => r.ok).length : 0;
         onNotify(`24/7 Autonomous Cycle completed (${okCount}/12 AI agents active & synced).`);
       }
       loadOverview();
-    } catch {
-      onNotify('Network error running 12-agent cycle.');
     } finally {
       setRunningAll(false);
     }
@@ -391,7 +386,7 @@ export function AiCommandCenter({
     if (!authToken) return;
     setTogglingScheduler(true);
     try {
-      const res = await fetch('/api/admin/ai-command/scheduler', {
+      const res = await safeFetchJson('/api/admin/ai-command/scheduler', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -402,15 +397,12 @@ export function AiCommandCenter({
           intervalMinutes: Math.max(5, Number(schedulerIntervalInput || 60)),
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        onNotify(data.error || 'Failed to update 24/7 scheduler');
+        onNotify(res.error || 'Failed to update 24/7 scheduler');
         return;
       }
       onNotify(enabled ? '24/7 Autonomous Scheduler started.' : '24/7 Autonomous Scheduler paused.');
       loadOverview();
-    } catch {
-      onNotify('Network error updating scheduler.');
     } finally {
       setTogglingScheduler(false);
     }
@@ -421,7 +413,7 @@ export function AiCommandCenter({
     if (!authToken || newTaskTitle.trim().length < 3) return;
     setEnqueuingTask(true);
     try {
-      const res = await fetch('/api/admin/ai-command/tasks', {
+      const res = await safeFetchJson('/api/admin/ai-command/tasks', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -434,16 +426,13 @@ export function AiCommandCenter({
           executeNow,
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        onNotify(data.error || 'Failed to add task');
+        onNotify(res.error || 'Failed to add task');
         return;
       }
       setNewTaskTitle('');
       onNotify(executeNow ? 'Task queued and executed.' : 'Task queued for 24/7 schedule.');
       loadOverview();
-    } catch {
-      onNotify('Network error queueing task.');
     } finally {
       setEnqueuingTask(false);
     }
@@ -453,7 +442,7 @@ export function AiCommandCenter({
     if (!authToken) return;
     setProcessingQueue(true);
     try {
-      const res = await fetch('/api/admin/ai-command/tasks/process', {
+      const res = await safeFetchJson<{ processed?: unknown[] }>('/api/admin/ai-command/tasks/process', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -461,16 +450,13 @@ export function AiCommandCenter({
         },
         body: JSON.stringify({ limit: 12 }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Queue processing error');
+      if (!res.ok || !res.data) {
+        onNotify(res.error || 'Queue processing error');
         return;
       }
-      const count = Array.isArray(data.processed) ? data.processed.length : 0;
+      const count = Array.isArray(res.data.processed) ? res.data.processed.length : 0;
       onNotify(`Processed ${count} queued task(s).`);
       loadOverview();
-    } catch {
-      onNotify('Network error processing queue.');
     } finally {
       setProcessingQueue(false);
     }
@@ -478,41 +464,34 @@ export function AiCommandCenter({
 
   async function handleRetryTask(taskUid: string) {
     if (!authToken) return;
-    try {
-      const res = await fetch(`/api/admin/ai-command/tasks/${encodeURIComponent(taskUid)}/retry`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (res.ok) {
-        onNotify('Task reset to pending queue.');
-        loadOverview();
-      }
-    } catch {
-      onNotify('Failed to retry task.');
+    const res = await safeFetchJson(`/api/admin/ai-command/tasks/${encodeURIComponent(taskUid)}/retry`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      onNotify('Task reset to pending queue.');
+      loadOverview();
+    } else if (!res.isMissingEndpoint) {
+      onNotify(res.error || 'Failed to retry task.');
     }
   }
 
   async function handleDecideProposal(proposalUid: string, decision: 'approve' | 'reject') {
     if (!authToken) return;
-    try {
-      const res = await fetch(`/api/admin/ai-command/proposals/${encodeURIComponent(proposalUid)}/decide`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ decision }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not update proposal');
-        return;
-      }
-      onNotify(`Proposal ${decision === 'approve' ? 'approved' : 'rejected'}.`);
-      loadOverview();
-    } catch {
-      onNotify('Network error saving proposal decision.');
+    const res = await safeFetchJson(`/api/admin/ai-command/proposals/${encodeURIComponent(proposalUid)}/decide`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ decision }),
+    });
+    if (!res.ok) {
+      onNotify(res.error || 'Could not update proposal');
+      return;
     }
+    onNotify(`Proposal ${decision === 'approve' ? 'approved' : 'rejected'}.`);
+    loadOverview();
   }
 
   async function handleSaveCostSettings(e: React.FormEvent) {
@@ -520,7 +499,7 @@ export function AiCommandCenter({
     if (!authToken) return;
     setSavingSettings(true);
     try {
-      const res = await fetch('/api/admin/ai-command/settings', {
+      const res = await safeFetchJson('/api/admin/ai-command/settings', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -535,15 +514,12 @@ export function AiCommandCenter({
           schedulerIntervalMinutes: Number(schedulerIntervalInput || 60),
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        onNotify(data.error || 'Failed to save cost controls');
+        onNotify(res.error || 'Failed to save cost controls');
         return;
       }
       onNotify('AI budget, scheduler & cache rules updated.');
       loadOverview();
-    } catch {
-      onNotify('Network error saving cost controls.');
     } finally {
       setSavingSettings(false);
     }
@@ -561,68 +537,67 @@ export function AiCommandCenter({
     }
     setSubmittingReq(true);
     try {
-      const res = await fetch('/api/ai-command/buyer-requests', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      const res = await safeFetchJson<{ request: BuyerRequestRow; matchedOffers: SupplierOfferRow[] }>(
+        '/api/ai-command/buyer-requests',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({
+            buyerName: reqName.trim(),
+            buyerContact: reqContact.trim(),
+            city: reqCity,
+            categorySlug: reqCategory,
+            productQuery: reqProductQuery.trim(),
+            quantity: Number(reqQty || 1),
+            targetBudgetEtb: reqBudget ? Number(reqBudget) : null,
+            consentGranted: true,
+          }),
         },
-        body: JSON.stringify({
-          buyerName: reqName.trim(),
-          buyerContact: reqContact.trim(),
-          city: reqCity,
-          categorySlug: reqCategory,
-          productQuery: reqProductQuery.trim(),
-          quantity: Number(reqQty || 1),
-          targetBudgetEtb: reqBudget ? Number(reqBudget) : null,
-          consentGranted: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Failed to submit buyer request');
+      );
+      if (!res.ok || !res.data) {
+        onNotify(
+          res.isMissingEndpoint
+            ? 'Direct buyer matching API on static cloud is coming soon — browse live catalog or WhatsApp our sourcing desk.'
+            : res.error || 'Failed to submit buyer request',
+        );
         return;
       }
-      setLatestRequestResult(data);
+      setLatestRequestResult(res.data);
       setReqProductQuery('');
-      onNotify(`Request logged (${data.matchedOffers?.length || 0} verified supplier match(es)).`);
+      onNotify(`Request logged (${res.data.matchedOffers?.length || 0} verified supplier match(es)).`);
       if (isAdmin) loadOverview();
-    } catch {
-      onNotify('Network error submitting buyer request.');
     } finally {
       setSubmittingReq(false);
     }
   }
 
   async function handleSelectOffer(requestUid: string, offerUid: string) {
-    try {
-      const res = await fetch(`/api/ai-command/buyer-requests/${encodeURIComponent(requestUid)}/select-offer`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({ offerUid }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not select supplier offer');
-        return;
-      }
-      onNotify('Supplier offer selected!');
-      if (latestRequestResult && latestRequestResult.request.request_uid === requestUid) {
-        setLatestRequestResult({
-          ...latestRequestResult,
-          matchedOffers: latestRequestResult.matchedOffers.map((o) => ({
-            ...o,
-            status: o.offer_uid === offerUid ? 'selected' : 'declined',
-          })),
-        });
-      }
-      if (isAdmin) loadOverview();
-    } catch {
-      onNotify('Network error selecting offer.');
+    const res = await safeFetchJson(`/api/ai-command/buyer-requests/${encodeURIComponent(requestUid)}/select-offer`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({ offerUid }),
+    });
+    if (!res.ok) {
+      onNotify(res.error || 'Could not select supplier offer');
+      return;
     }
+    onNotify('Supplier offer selected!');
+    if (latestRequestResult && latestRequestResult.request.request_uid === requestUid) {
+      setLatestRequestResult({
+        ...latestRequestResult,
+        matchedOffers: latestRequestResult.matchedOffers.map((o) => ({
+          ...o,
+          status: o.offer_uid === offerUid ? 'selected' : 'declined',
+        })),
+      });
+    }
+    if (isAdmin) loadOverview();
   }
 
   async function handleAddManualOffer(requestUid: string) {
@@ -632,37 +607,32 @@ export function AiCommandCenter({
       onNotify('Enter supplier name and unit price in ETB.');
       return;
     }
-    try {
-      const res = await fetch(`/api/admin/ai-command/buyer-requests/${encodeURIComponent(requestUid)}/offers`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({
-          sellerName: draft.sellerName.trim(),
-          unitPriceEtb: Number(draft.unitPriceEtb),
-          moq: Number(draft.moq || 1),
-          deliveryDays: Number(draft.deliveryDays || 3),
-          city: draft.city || 'Addis Ababa',
-          sellerVerified: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Could not add supplier offer');
-        return;
-      }
-      setOfferDraftByReq((prev) => {
-        const next = { ...prev };
-        delete next[requestUid];
-        return next;
-      });
-      onNotify('Verified supplier quote added.');
-      loadOverview();
-    } catch {
-      onNotify('Network error adding offer.');
+    const res = await safeFetchJson(`/api/admin/ai-command/buyer-requests/${encodeURIComponent(requestUid)}/offers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        sellerName: draft.sellerName.trim(),
+        unitPriceEtb: Number(draft.unitPriceEtb),
+        moq: Number(draft.moq || 1),
+        deliveryDays: Number(draft.deliveryDays || 3),
+        city: draft.city || 'Addis Ababa',
+        sellerVerified: true,
+      }),
+    });
+    if (!res.ok) {
+      onNotify(res.error || 'Could not add supplier offer');
+      return;
     }
+    setOfferDraftByReq((prev) => {
+      const next = { ...prev };
+      delete next[requestUid];
+      return next;
+    });
+    onNotify('Verified supplier quote added.');
+    loadOverview();
   }
 
   async function handleAskCustomerSupport(e: React.FormEvent) {
@@ -670,7 +640,12 @@ export function AiCommandCenter({
     if (supportQuestion.trim().length < 2) return;
     setSupportLoading(true);
     try {
-      const res = await fetch('/api/ai-command/support-assist', {
+      const res = await safeFetchJson<{
+        answer: string;
+        provider: string;
+        suggestedProducts: Array<{ id: number; title: string; priceEtb: number; city: string }>;
+        feeSchedule: FeeRow[];
+      }>('/api/ai-command/support-assist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -679,14 +654,15 @@ export function AiCommandCenter({
           city: supportCity,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        onNotify(data.error || 'Customer Support AI could not answer right now');
+      if (!res.ok || !res.data) {
+        onNotify(
+          res.isMissingEndpoint
+            ? 'Customer Support AI worker on static cloud is coming soon.'
+            : res.error || 'Customer Support AI could not answer right now',
+        );
         return;
       }
-      setSupportAnswer(data);
-    } catch {
-      onNotify('Network error querying Customer Support AI.');
+      setSupportAnswer(res.data);
     } finally {
       setSupportLoading(false);
     }
@@ -786,6 +762,12 @@ export function AiCommandCenter({
             )}
           </div>
         </div>
+
+        {cloudMode && (
+          <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-200">
+            Cloud Read-Only Mode: 24/7 AI worker scheduler and autonomous agent execution endpoints are offline on static hosting (coming soon).
+          </div>
+        )}
 
         {/* Live 24/7 Schedule & Telemetry Readout (Admin Live DB Data) */}
         {isAdmin && scheduler && metrics && (

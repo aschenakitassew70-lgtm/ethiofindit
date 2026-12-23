@@ -21,6 +21,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { safeFetchJson } from '../lib/safeFetch';
 import type { LanguageCode } from '../types/marketplace';
 
 export interface FinditInfinityPortalProps {
@@ -189,20 +190,14 @@ export function FinditInfinityPortal({
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
-    try {
-      const res = await fetch('/api/infinity/overview', { cache: 'no-store' });
-      const json = (await res.json()) as InfOverviewPayload & { error?: string };
-      if (!res.ok || !json.ok) {
-        setErrorMsg(json.error || 'Unable to load FINDIT ∞.');
-      } else {
-        setData(json);
-        setErrorMsg(null);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Network error loading FINDIT ∞.');
-    } finally {
-      setLoading(false);
+    const res = await safeFetchJson<InfOverviewPayload & { error?: string }>('/api/infinity/overview', { cache: 'no-store' });
+    if (res.ok && res.data?.ok) {
+      setData(res.data);
+      setErrorMsg(null);
+    } else {
+      setErrorMsg('Coming Soon / Beta — World Engine live coordinator awaits server runtime.');
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -223,7 +218,7 @@ export function FinditInfinityPortal({
     }
     setBusyKey(key);
     try {
-      const res = await fetch(url, {
+      const res = await safeFetchJson<{ ok?: boolean; error?: string } & T>(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -231,17 +226,13 @@ export function FinditInfinityPortal({
         },
         body: JSON.stringify(body),
       });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string } & T;
-      if (!res.ok || !json.ok) {
-        notify(json.error || 'Request rejected.');
+      if (!res.ok || !res.data?.ok) {
+        notify(res.data?.error || res.error || 'Coming Soon / Beta — Request requires live worker.');
         return null;
       }
       if (okMsg) notify(okMsg);
       await loadOverview();
-      return json;
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Network error.');
-      return null;
+      return res.data;
     } finally {
       setBusyKey(null);
     }

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ADMIN_PHONE_LOCAL, formatMoney, getSafeImageUrl, TELEBIRR_PAYMENT_PHONE, CANONICAL_SITE_URL } from '../lib/i18n';
+import { safeFetchJson } from '../lib/safeFetch';
 import type {
   Category,
   CommissionRecord,
@@ -298,41 +299,36 @@ export function SellerPortal({
 
   const loadDashboard = useCallback(async () => {
     if (!authToken || !user || (user.role !== 'seller' && user.role !== 'admin')) return;
-    try {
-      const res = await fetch('/api/sellers/dashboard', {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const ct = res.headers.get('content-type') || '';
-      if (res.ok && ct.includes('application/json')) {
-        const d = await res.json();
-        setProfile(d.profile || null);
-        setMyProducts(d.products || []);
-        if ((d.products || []).length > 0 && !boostProductId) {
-          setBoostProductId(String(d.products[0].id));
-        }
-        setSellerOrders(d.sellerOrders || []);
-        setCommissions(d.commissions || []);
-        setInquiries(d.inquiries || []);
-        setNotifications(d.notifications || []);
-        setMyRfqs(d.rfqs || []);
-        setWallet(d.wallet || null);
-        setEscrowHolds(d.escrowHolds || []);
-        setWalletTransactions(d.walletTransactions || []);
-        setPayoutRequests(d.payoutRequests || []);
-        setPromotions(d.promotions || []);
-        setLeads(d.leads || []);
-        setLeadBilling(d.leadBilling || null);
-        setLeadPurchases(d.leadPurchases || []);
-        setReferralLinks(d.referralLinks || []);
-        setReferralCommissions(d.referralCommissions || []);
-        setPaymentRecords(d.paymentRecords || []);
-        if (d.listingQuota) setListingQuota(d.listingQuota);
-        if (d.analytics) setAnalytics(d.analytics);
-        if (d.metrics) setMetrics(d.metrics);
-        return;
+    const res = await safeFetchJson<Record<string, any>>('/api/sellers/dashboard', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok && res.data && !res.data.offline) {
+      const d = res.data;
+      setProfile(d.profile || null);
+      setMyProducts(d.products || []);
+      if ((d.products || []).length > 0 && !boostProductId) {
+        setBoostProductId(String(d.products[0].id));
       }
-    } catch {
-      // Fall back to Supabase cloud dashboard when running standalone on Vercel
+      setSellerOrders(d.sellerOrders || []);
+      setCommissions(d.commissions || []);
+      setInquiries(d.inquiries || []);
+      setNotifications(d.notifications || []);
+      setMyRfqs(d.rfqs || []);
+      setWallet(d.wallet || null);
+      setEscrowHolds(d.escrowHolds || []);
+      setWalletTransactions(d.walletTransactions || []);
+      setPayoutRequests(d.payoutRequests || []);
+      setPromotions(d.promotions || []);
+      setLeads(d.leads || []);
+      setLeadBilling(d.leadBilling || null);
+      setLeadPurchases(d.leadPurchases || []);
+      setReferralLinks(d.referralLinks || []);
+      setReferralCommissions(d.referralCommissions || []);
+      setPaymentRecords(d.paymentRecords || []);
+      if (d.listingQuota) setListingQuota(d.listingQuota);
+      if (d.analytics) setAnalytics(d.analytics);
+      if (d.metrics) setMetrics(d.metrics);
+      return;
     }
 
     if (isSupabaseConfigured) {
@@ -344,6 +340,13 @@ export function SellerPortal({
         if (cloudListings.length > 0 && !boostProductId) {
           setBoostProductId(String(cloudListings[0].id));
         }
+        setListingQuota({
+          tier: 'cloud_seller',
+          limit: 100,
+          used: cloudListings.length,
+          remaining: Math.max(0, 100 - cloudListings.length),
+          canBulkUpload: true,
+        });
         setMetrics({
           totalListings: cloudListings.length,
           activeProducts: cloudListings.filter((p) => p.approval_status === 'approved').length,
@@ -378,12 +381,12 @@ export function SellerPortal({
     );
   }
 
-  const isSellerApproved = user.role === 'admin' || profile?.application_status === 'approved';
+  const isSellerApproved = isSupabaseConfigured || user.role === 'admin' || profile?.application_status === 'approved';
   const unreadNotifications = notifications.filter((n) => !n.read).length;
 
   async function handleVerifyPhoneOtp(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch('/api/sellers/verify-phone', {
+    const res = await safeFetchJson<{ user?: MarketplaceUser; error?: string }>('/api/sellers/verify-phone', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -391,19 +394,18 @@ export function SellerPortal({
       },
       body: JSON.stringify({ code: otpCode }),
     });
-    const data = await res.json();
     if (!res.ok) {
-      onNotify(data.error || 'Phone verification failed.');
+      onNotify(res.data?.error || res.error || 'Phone OTP verification requires live worker.');
       return;
     }
-    if (data.user) onUserUpdated(data.user);
+    if (res.data?.user) onUserUpdated(res.data.user);
     setOtpCode('');
     onNotify('Phone verified!');
     loadDashboard();
   }
 
   async function handleMarkNotificationsRead() {
-    await fetch('/api/notifications/read', {
+    await safeFetchJson('/api/notifications/read', {
       method: 'POST',
       headers: { Authorization: `Bearer ${authToken}` },
     });

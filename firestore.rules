@@ -2813,5 +2813,49 @@ service cloud.firestore {
       allow create, update: if isValidId(oppUid) && isAdmin() && isValidMotorcycleOpportunity(incoming()) && incoming().opp_uid == oppUid;
       allow delete: if isValidId(oppUid) && isAdmin();
     }
+
+    // CHILD 6 & CHILDREN 8-INFINITY (strict owner-only isolation, compact compiled size)
+    match /wealth_empire_meta/{metaId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(metaId) && isAdmin() && incoming().meta_id == metaId && incoming().keys().size() <= 20;
+      allow delete: if false;
+    }
+
+    match /wealth_empire_assets/{assetUid} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(assetUid) && isAdmin() && incoming().asset_uid == assetUid && incoming().seq_num is number && incoming().asset_number is string && incoming().keys().size() <= 64;
+      allow update: if isValidId(assetUid) && isAdmin() && incoming().asset_uid == assetUid && incoming().asset_number == existing().asset_number && incoming().seq_num == existing().seq_num && incoming().keys().size() <= 64;
+      allow delete: if false;
+    }
+
+    match /wealth_empire_opportunities/{oppUid} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(oppUid) && isAdmin() && incoming().opp_uid == oppUid && incoming().keys().size() <= 40;
+      allow delete: if isValidId(oppUid) && isAdmin();
+    }
+
+    match /wealth_empire_income_ledger/{entryUid} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(entryUid) && isAdmin() && incoming().entry_uid == entryUid && incoming().amount_usd is number && incoming().amount_usd >= 0 && incoming().keys().size() <= 20;
+      allow delete: if isValidId(entryUid) && isAdmin();
+    }
+
+    match /wealth_empire_documents/{docUid} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(docUid) && isAdmin() && incoming().doc_uid == docUid && incoming().keys().size() <= 20;
+      allow delete: if isValidId(docUid) && isAdmin();
+    }
+
+    match /wealth_empire_audit_log/{logUid} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logUid) && isAdmin() && incoming().log_uid == logUid && incoming().keys().size() <= 12;
+      allow update, delete: if false;
+    }
+
+    match /ecosystem_records/{recordUid} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(recordUid) && isAdmin() && incoming().record_uid == recordUid && incoming().domain is string && incoming().child_id is string && incoming().keys().size() <= 32;
+      allow delete: if isValidId(recordUid) && isAdmin();
+    }
   }
 }

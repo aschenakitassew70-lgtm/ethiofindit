@@ -42,6 +42,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { safeFetchJson } from '../lib/safeFetch';
 import type { CurrencyCode, LanguageCode, MarketplaceUser } from '../types/marketplace';
 import { OpportunityFoundrySvg } from './OpportunityFoundryIcon';
 
@@ -107,20 +108,14 @@ export function OpportunityFoundryPortal({
 
   const fetchData = useCallback(async () => {
     setLoading(true);
-    try {
-      const res = await fetch('/api/findit-2070/foundry');
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-        if (json.requests && json.requests.length > 0 && !selectedReqRef) {
-          setSelectedReqRef(json.requests[0].request_ref);
-        }
+    const res = await safeFetchJson<{ requests?: any[]; offers?: any[]; negotiations?: any[] }>('/api/findit-2070/foundry');
+    if (res.ok && res.data) {
+      setData(res.data);
+      if (res.data.requests && res.data.requests.length > 0 && !selectedReqRef) {
+        setSelectedReqRef(res.data.requests[0].request_ref);
       }
-    } catch {
-      // Offline fallback
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [selectedReqRef]);
 
   useEffect(() => {

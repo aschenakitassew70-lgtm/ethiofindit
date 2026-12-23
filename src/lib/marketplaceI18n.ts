@@ -84,6 +84,22 @@ export const MARKETPLACE_DICT = {
     checkoutPlaceOrder: 'Place Order',
     orderConfirmedTitle: 'Order Saved Successfully',
     orderTrackHint: 'Save your order code to track status anytime under Track Guest Order.',
+    // Escrow State Machine
+    escrowPendingPayment: 'Pending Payment',
+    escrowFundsHeld: 'Funds Held in Escrow',
+    escrowInDelivery: 'In Delivery',
+    escrowReleased: 'Released to Seller',
+    escrowDisputed: 'Disputed (Held)',
+    // Navigation Drawer Core & Labs
+    drawerHomeMatcher: 'Home / Budget Matcher',
+    drawerMotorExchange: 'Motor Exchange',
+    drawerElectronics: 'Electronics',
+    drawerHomeLiving: 'Home & Living',
+    drawerCoffeeGoods: 'Coffee & Goods',
+    drawerPostAd: 'Post Ad',
+    drawerSaved: 'Saved',
+    drawerLabsBeta: 'Labs / Beta',
+    labsBetaSubtitle: 'Experimental AI & venture modules',
   },
   am: {
     // Navigation
@@ -158,6 +174,22 @@ export const MARKETPLACE_DICT = {
     checkoutPlaceOrder: 'ትዕዛዝ ላክ',
     orderConfirmedTitle: 'ትዕዛዙ በተሳካ ሁኔታ ተቀምጧል',
     orderTrackHint: 'ትዕዛዝዎን በማንኛውም ጊዜ ለመከታተል የትዕዛዝ ኮዱን ያስቀምጡ።',
+    // Escrow State Machine
+    escrowPendingPayment: 'ክፍያ በመጠባበቅ ላይ',
+    escrowFundsHeld: 'ገንዘብ በኤስክሮ ተይዟል',
+    escrowInDelivery: 'በማድረስ ሂደት ላይ',
+    escrowReleased: 'ለሻጭ ተለቋል',
+    escrowDisputed: 'ቅሬታ ቀርቧል (ተይዟል)',
+    // Navigation Drawer Core & Labs
+    drawerHomeMatcher: 'ዋና ገጽ / የበጀት መፈለጊያ',
+    drawerMotorExchange: 'የሞተርና መኪና ገበያ',
+    drawerElectronics: 'ኤሌክትሮኒክስ',
+    drawerHomeLiving: 'የቤት ዕቃዎች',
+    drawerCoffeeGoods: 'ቡና እና ምርቶች',
+    drawerPostAd: 'ማስታወቂያ ይለጥፉ',
+    drawerSaved: 'የተቀመጡ',
+    drawerLabsBeta: 'ቤታ / ላብስ',
+    labsBetaSubtitle: 'ሙከራዊ AI እና ንግድ ሞጁሎች',
   },
 } satisfies Record<LanguageCode, Record<string, string>>;
 
@@ -181,6 +213,16 @@ export function formatLibreStatusLabel(raw: string | undefined | null, lang: Lan
   if (s === 'in-progress' || s === 'in_progress') return dict.libreInProgress;
   if (s === 'pending') return dict.librePending;
   return String(raw || '');
+}
+
+export function formatEscrowStatusLabel(raw: string | undefined | null, lang: LanguageCode): string {
+  const dict = getMarketplaceDict(lang);
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'funds_held' || s === 'held') return dict.escrowFundsHeld;
+  if (s === 'in_delivery') return dict.escrowInDelivery;
+  if (s === 'released') return dict.escrowReleased;
+  if (s === 'disputed' || s === 'refunded') return dict.escrowDisputed;
+  return dict.escrowPendingPayment;
 }
 
 export function isMotorCategorySlug(slug?: string | null): boolean {

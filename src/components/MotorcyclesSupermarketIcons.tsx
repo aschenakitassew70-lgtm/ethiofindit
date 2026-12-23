@@ -1,5 +1,6 @@
 import { ArrowRight, Bot, Cog, ShieldCheck, Wrench } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { safeFetchJson } from '../lib/safeFetch';
 import type { LanguageCode } from '../types/marketplace';
 
 export const IMG_MOTOR_3D_ICON = '/src/assets/images/motorcycles_3d_icon_1797757703148.jpg';
@@ -102,18 +103,23 @@ export function MotorcyclesHomepagePromoCard({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/motor-supermarket/overview')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!active || !d?.metrics) return;
-        setCounts({
-          catalog: Number(d.metrics.totalCatalogProducts || 0),
-          offers: Number(d.metrics.supplierOffersApproved || 0),
-          categories: Number(d.metrics.categoriesCount || 30),
-          manufacturers: Number(d.metrics.manufacturersCount || 19),
-        });
-      })
-      .catch(() => {});
+    safeFetchJson<{
+      metrics?: {
+        totalCatalogProducts?: number;
+        supplierOffersApproved?: number;
+        categoriesCount?: number;
+        manufacturersCount?: number;
+      };
+    }>('/api/motor-supermarket/overview').then((res) => {
+      if (!active || !res.ok || !res.data?.metrics) return;
+      const m = res.data.metrics;
+      setCounts({
+        catalog: Number(m.totalCatalogProducts || 0),
+        offers: Number(m.supplierOffersApproved || 0),
+        categories: Number(m.categoriesCount || 30),
+        manufacturers: Number(m.manufacturersCount || 19),
+      });
+    });
     return () => {
       active = false;
     };
@@ -169,7 +175,7 @@ export function MotorcyclesHomepagePromoCard({
                 <div className="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2">
                   <p className="text-[10px] font-mono uppercase text-[#88A2C6]">Catalog Specs</p>
                   <p className="text-base sm:text-lg font-bold font-mono text-white tabular-nums">
-                    {counts ? counts.catalog.toLocaleString('en-US') : '1,200+'}
+                    {counts ? counts.catalog.toLocaleString('en-US') : '—'}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2">
@@ -187,7 +193,7 @@ export function MotorcyclesHomepagePromoCard({
                 <div className="rounded-xl bg-white/[0.04] border border-emerald-400/25 px-3 py-2">
                   <p className="text-[10px] font-mono uppercase text-emerald-300">Verified Offers</p>
                   <p className="text-base sm:text-lg font-bold font-mono text-emerald-300 tabular-nums">
-                    {counts ? counts.offers.toLocaleString('en-US') : 'Live'}
+                    {counts ? counts.offers.toLocaleString('en-US') : '—'}
                   </p>
                 </div>
               </div>

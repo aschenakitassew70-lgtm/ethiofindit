@@ -33,6 +33,8 @@ import {
   MoneyMachinePanel,
   type CorpEmpirePayload,
 } from './FinditCorpEmpirePanels';
+import { fetchSupabasePortalSnapshot, safeFetchJson } from '../lib/safeFetch';
+import { buildCorpCloudFallback } from '../lib/portalFallbacks';
 
 export interface FinditAiCorporationPortalProps {
   language: LanguageCode;
@@ -194,6 +196,7 @@ export function FinditAiCorporationPortal({
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [cloudMode, setCloudMode] = useState(false);
 
   // Commander (Section 18)
   const [commandInput, setCommandInput] = useState('');
@@ -268,14 +271,21 @@ export function FinditAiCorporationPortal({
   const loadAll = useCallback(async () => {
     try {
       setErrorBanner(null);
-      const [ovRes, empRes] = await Promise.all([fetch('/api/corp/overview'), fetch('/api/corp/empire')]);
-      const ovJson = (await ovRes.json()) as CorpOverviewPayload;
-      if (!ovRes.ok || !ovJson.ok) throw new Error('Unable to load FINDIT GLOBAL AI CORPORATION telemetry.');
-      setOverview(ovJson);
-      if (empRes.ok) {
-        const empJson = (await empRes.json()) as CorpEmpirePayload & { ok?: boolean };
-        if (empJson.ok) setEmpire(empJson);
+      const [ovRes, empRes] = await Promise.all([
+        safeFetchJson<CorpOverviewPayload>('/api/corp/overview'),
+        safeFetchJson<CorpEmpirePayload & { ok?: boolean }>('/api/corp/empire'),
+      ]);
+      if (ovRes.ok && ovRes.data?.ok) {
+        setCloudMode(false);
+        setOverview(ovRes.data);
+        if (empRes.ok && empRes.data?.ok) setEmpire(empRes.data);
+        return;
       }
+      const snapshot = await fetchSupabasePortalSnapshot();
+      const cloud = buildCorpCloudFallback(snapshot);
+      setCloudMode(true);
+      setOverview(cloud.overview as CorpOverviewPayload);
+      setEmpire(null);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Failed to load corporate telemetry.');
     } finally {
@@ -296,12 +306,17 @@ export function FinditAiCorporationPortal({
     setBusyKey(key);
     setErrorBanner(null);
     try {
-      const res = await fetch(url, { method, headers: authHeaders(), body: JSON.stringify(body) });
-      const data = (await res.json()) as Record<string, unknown>;
-      if (!res.ok || data.ok === false) throw new Error(String(data.error || 'Corporate command failed.'));
+      const res = await safeFetchJson<Record<string, unknown>>(url, {
+        method,
+        headers: authHeaders(),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok || !res.data || res.data.ok === false) {
+        throw new Error(String(res.data?.error || res.error || 'Corporate command failed.'));
+      }
       onNotify?.(okMsg);
       await loadAll();
-      return data;
+      return res.data;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Command error';
       setErrorBanner(msg);
@@ -334,15 +349,18 @@ export function FinditAiCorporationPortal({
 
   const handleOpenWorkspace = async (empCode: string) => {
     try {
-      const res = await fetch(`/api/corp/employees/${encodeURIComponent(empCode)}/workspace`);
-      const data = (await res.json()) as {
+      const res = await safeFetchJson<{
         ok?: boolean;
         employee: Record<string, unknown>;
         metrics: Record<string, number>;
         tasks: Array<Record<string, unknown>>;
         comms: Array<Record<string, unknown>>;
-      };
-      if (res.ok && data.ok) setActiveWorkspace(data);
+      }>(`/api/corp/employees/${encodeURIComponent(empCode)}/workspace`);
+      if (res.ok && res.data?.ok) {
+        setActiveWorkspace(res.data);
+      } else {
+        onNotify?.(res.isMissingEndpoint ? 'Employee workspace runner coming soon on cloud mode.' : res.error || 'Workspace unavailable.');
+      }
     } catch {
       onNotify?.('Failed to open employee workspace.');
     }
@@ -470,6 +488,12 @@ export function FinditAiCorporationPortal({
               </button>
             </div>
           </div>
+
+          {cloudMode && (
+            <div className="mt-4 rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-200">
+              Cloud Read-Only Mode: Showing live Supabase marketplace &amp; seller telemetry. 24/7 autonomous server execution workers are coming soon.
+            </div>
+          )}
 
           {/* Primary Financial Mission KPI Strip (USD Primary + ETB Secondary) */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-white/10">

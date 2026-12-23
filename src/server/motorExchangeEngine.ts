@@ -776,6 +776,7 @@ export function initMotorExchangeDb(): void {
   ensureMxCol('oem_part_number', `TEXT NOT NULL DEFAULT ''`);
   ensureMxCol('compatible_models_json', `TEXT NOT NULL DEFAULT '[]'`);
   ensureMxCol('part_category', `TEXT NOT NULL DEFAULT ''`);
+  ensureMxCol('country', `TEXT NOT NULL DEFAULT 'Ethiopia'`);
 
   initialized = true;
 }
@@ -932,7 +933,7 @@ export function syncMotorListingToProduct(mxId: number, actorUserId?: number | n
           price_etb, old_price_etb, wholesale_price_etb, moq, stock, condition, city, city_origin, country,
           origin_type, image_url, emoji, tag, description, description_am, specs_json, attributes_json,
           delivery_options, seller_id, seller_name, seller_phone, featured, approval_status
-        ) VALUES (?, ?, ?, ?, ?, ?, 'Motors & Spare Parts', ?, 'automotive-motorcycle', ?, ?, ?, NULL, 1, ?, ?, ?, ?, 'Ethiopia', 'local', ?, ?, ?, ?, ?, ?, ?, 'Showroom Pickup, Addis Same-Day Courier & Regional Bus Cargo', ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, 'Motors & Spare Parts', ?, 'automotive-motorcycle', ?, ?, ?, NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Showroom Pickup, Addis Same-Day Courier & Regional Bus Cargo', ?, ?, ?, ?, ?)`,
       )
       .run(
         prodSlug,
@@ -949,6 +950,8 @@ export function syncMotorListingToProduct(mxId: number, actorUserId?: number | n
         productCond,
         String(mx.city || 'Addis Ababa'),
         String(mx.city || 'Addis Ababa'),
+        String(mx.country || 'Ethiopia'),
+        String(mx.country || 'Ethiopia').toLowerCase() === 'ethiopia' ? 'local' : 'global',
         String(mx.image_url || IMG_HERO),
         isSpareOrGear ? '⚙️' : '🏍️',
         Number(mx.verified || 0) ? 'Verified Motor' : 'Motor Exchange',
@@ -1224,6 +1227,7 @@ function formatListing(row: Record<string, unknown>) {
       row.previous_price_etb !== null && row.previous_price_etb !== undefined ? Number(row.previous_price_etb) : null,
     currency: String(row.currency || 'ETB'),
     city: String(row.city || 'Addis Ababa'),
+    country: String(row.country || 'Ethiopia'),
     district: String(row.district || ''),
     seller_type: String(row.seller_type || 'dealer'),
     seller_name: String(row.seller_name || ''),
@@ -1344,7 +1348,8 @@ export function registerMotorExchangeRoutes(
         `SELECT
           COUNT(*) as total_active,
           SUM(CASE WHEN powertrain = 'electric' THEN 1 ELSE 0 END) as electric_count,
-          SUM(CASE WHEN verified = 1 OR verification_level >= 2 THEN 1 ELSE 0 END) as verified_count,
+          SUM(CASE WHEN verified = 1 AND verification_level >= 2 THEN 1 ELSE 0 END) as verified_count,
+          SUM(CASE WHEN COALESCE(NULLIF(original_posted_at, ''), created_at) >= datetime('now', '-7 days') THEN 1 ELSE 0 END) as fresh7d_count,
           SUM(CASE WHEN is_external_attributed = 1 THEN 1 ELSE 0 END) as external_count,
           SUM(CASE WHEN condition = 'new' THEN 1 ELSE 0 END) as new_count,
           SUM(CASE WHEN condition = 'used' THEN 1 ELSE 0 END) as used_count,
@@ -1373,6 +1378,12 @@ export function registerMotorExchangeRoutes(
       )
       .all() as Array<{ city: string; count: number }>;
 
+    const countries = motorExchangeDb
+      .prepare(
+        `SELECT COALESCE(NULLIF(country, ''), 'Ethiopia') as country, COUNT(*) as count FROM mx_listings WHERE ${ACTIVE_PUB_SQL} GROUP BY COALESCE(NULLIF(country, ''), 'Ethiopia') ORDER BY count DESC, country ASC`,
+      )
+      .all() as Array<{ country: string; count: number }>;
+
     const years = (
       motorExchangeDb
         .prepare(`SELECT DISTINCT year FROM mx_listings WHERE ${ACTIVE_PUB_SQL} ORDER BY year DESC`)
@@ -1392,6 +1403,7 @@ export function registerMotorExchangeRoutes(
         totalActive: Number(summary.total_active || 0),
         electricCount: Number(summary.electric_count || 0),
         verifiedCount: Number(summary.verified_count || 0),
+        fresh7dCount: Number(summary.fresh7d_count || 0),
         externalCount: Number(summary.external_count || 0),
         newCount: Number(summary.new_count || 0),
         usedCount: Number(summary.used_count || 0),
@@ -1402,7 +1414,7 @@ export function registerMotorExchangeRoutes(
         targetInventory: 100,
         missingFromTarget: Math.max(0, 100 - Number(summary.total_active || 0)),
       },
-      facets: { brands, models, cities, years, registrations },
+      facets: { brands, models, cities, countries, years, registrations },
     });
   });
 
@@ -1560,6 +1572,12 @@ export function registerMotorExchangeRoutes(
       params.push(city);
     }
 
+    const country = String(req.query.country || '').trim();
+    if (country && country.toLowerCase() !== 'all') {
+      where.push(`LOWER(COALESCE(NULLIF(l.country, ''), 'Ethiopia')) = LOWER(?)`);
+      params.push(country);
+    }
+
     const brand = String(req.query.brand || '').trim();
     if (brand && brand !== 'all') {
       where.push(`LOWER(l.brand) = LOWER(?)`);
@@ -1592,7 +1610,7 @@ export function registerMotorExchangeRoutes(
 
     const verifiedOnly = String(req.query.verified || '').trim() === 'true';
     if (verifiedOnly) {
-      where.push(`(l.verified = 1 OR l.verification_level >= 2)`);
+      where.push(`(l.verified = 1 AND l.verification_level >= 2)`);
     }
 
     const minPrice = Number(req.query.minPrice);
@@ -2011,12 +2029,13 @@ export function registerMotorExchangeRoutes(
         }
       }
 
+      const country = String(body.country || 'Ethiopia').trim().slice(0, 60) || 'Ethiopia';
       const result = motorExchangeDb
         .prepare(
           `INSERT INTO mx_listings (
             slug, title, title_am, category_slug, condition, brand, model, year,
             engine_cc, powertrain, battery_range_km, mileage_km, transmission, color,
-            price_etb, currency, city, district, seller_type, seller_name, seller_phone,
+            price_etb, currency, city, country, district, seller_type, seller_name, seller_phone,
             owner_user_id, verified, featured, status, image_url, description, specs_json,
             stock, oem_part_number, compatible_models_json, part_category,
             source_key, source_name, original_posted_at, last_updated_at, discovered_at,
@@ -2027,7 +2046,7 @@ export function registerMotorExchangeRoutes(
             est_repair_cost_etb, est_transport_cost_etb, est_docs_cost_etb,
             expected_resale_etb, est_net_profit_etb, est_roi_pct, opportunity_score,
             dedup_hash, is_external_attributed
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ETB', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'findit_seller', 'FINDIT Direct Verified Sellers', ?, ?, ?, ?, ?, 'authorized_seller_upload', ?, ?, ?, ?, 90, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ETB', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'findit_seller', 'FINDIT Direct Verified Sellers', ?, ?, ?, ?, ?, 'authorized_seller_upload', ?, ?, ?, ?, 90, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         )
         .run(
           slug,
@@ -2046,6 +2065,7 @@ export function registerMotorExchangeRoutes(
           String(body.color || '').trim().slice(0, 50),
           priceEtb,
           city,
+          country,
           district,
           validSellerType,
           sellerName || 'FINDIT Seller',

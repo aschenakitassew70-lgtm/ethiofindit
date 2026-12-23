@@ -23,6 +23,8 @@ interface HeroProps {
   onSearchChange: (q: string) => void;
   cityFilter: string;
   onCityFilterChange: (city: string) => void;
+  countryFilter?: string;
+  onChangeCountry?: (country: string) => void;
   onSelectCategory: (slug: string) => void;
   onExecuteSearch: () => void;
   onExploreGlobalHub?: () => void;
@@ -47,6 +49,8 @@ export function HighTrustHeroSection({
   onSearchChange,
   cityFilter,
   onCityFilterChange,
+  countryFilter = 'All',
+  onChangeCountry,
   onSelectCategory,
   onExecuteSearch,
   onExploreGlobalHub,
@@ -133,6 +137,23 @@ export function HighTrustHeroSection({
                 </select>
               </div>
 
+              {onChangeCountry && (
+                <div className="sm:border-l border-[#E4DDD0] dark:border-white/10 px-2.5 flex items-center shrink-0">
+                  <select
+                    value={countryFilter || 'All'}
+                    onChange={(e) => onChangeCountry(e.target.value)}
+                    aria-label="Filter by market country"
+                    className="w-full sm:w-auto text-xs font-medium bg-transparent text-[#141916] dark:text-[#F7F4EE] outline-none cursor-pointer min-h-[42px]"
+                  >
+                    {['All', 'Ethiopia', 'Kenya', 'UAE', 'China', 'Germany', 'United Kingdom', 'United States'].map((c) => (
+                      <option key={c} value={c} className="text-[#141916] bg-[#FCFAF6] dark:bg-[#101713] dark:text-[#F7F4EE]">
+                        {c === 'All' ? (isAm ? 'ሁሉም ሀገራት' : 'All Markets') : c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0F291E] dark:bg-[#C5A059] hover:bg-[#173D2D] dark:hover:bg-[#DFC48C] text-[#F7F4EE] dark:text-[#0B100D] text-xs font-semibold tracking-[0.03em] rounded-xl transition-colors shrink-0 cursor-pointer whitespace-nowrap min-h-[42px]"
@@ -186,7 +207,7 @@ export function HighTrustHeroSection({
 
             <p className="text-[11px] font-mono text-[#69726C] dark:text-[#8C948E] tabular-nums inline-flex items-center gap-1.5">
               <BadgeCheck className="w-3.5 h-3.5 text-[#5FA89F] stroke-[1.5] shrink-0" />
-              <span>{totalProductsCount > 0 ? `${totalProductsCount}+ verified listings` : 'Upfront ETB Pricing'}</span>
+              <span>{totalProductsCount > 0 ? `${totalProductsCount.toLocaleString('en-US')} active listings` : 'Upfront ETB Pricing'}</span>
             </p>
           </div>
         </div>
