@@ -514,9 +514,9 @@ export function CatalogSection({
   }
 
   return (
-    <div className="space-y-12 pb-20">
+    <div className="space-y-8 pb-20">
       {/* 1. QUIET ARCHITECTURAL AUTONOMOUS COMMERCE STRIP */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 rounded-xl bg-[#0B100D] dark:bg-[#0E1612] border border-[#1E3328] dark:border-[#C5A059]/20 text-[11px] text-[#D8D4CB]">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="h-1.5 w-1.5 rounded-full bg-[#6FB5AC] shrink-0" aria-hidden="true" />
@@ -531,12 +531,22 @@ export function CatalogSection({
             </span>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <span className="hidden md:inline-block font-mono tabular-nums text-[#8C948E]">
               {isAm
                 ? `ንቁ ዝርዝሮች · ${products.length.toLocaleString('en-US')}`
                 : `Active Listings · ${products.length.toLocaleString('en-US')}`}
             </span>
+            {onOpenSmartSolutions && (
+              <button
+                type="button"
+                onClick={onOpenSmartSolutions}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#C5A059] text-[#0B100D] text-[11px] font-semibold hover:bg-[#D5B26B] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3 h-3 stroke-[1.75]" />
+                <span>{isAm ? 'Smart Solutions ክፈት' : 'Open Smart Solutions'}</span>
+              </button>
+            )}
             {onOpenAiAutopilot && (
               <button
                 type="button"
@@ -550,6 +560,19 @@ export function CatalogSection({
           </div>
         </div>
       </div>
+
+      {/* 1.5 FINDIT SMART SOLUTIONS — Immediately visible above the fold */}
+      <SmartSolutionsWidget
+        products={products}
+        language={language}
+        currency={currency}
+        rates={{ ETB: 1, USD: rates.USD, EUR: rates.EUR }}
+        user={user}
+        onSelectProduct={onSelectProduct}
+        onAddToCart={(product) => onAddToCart(product, 1)}
+        onOpenPortal={onOpenSmartSolutions}
+        onNotify={(msg) => onNotify?.(msg)}
+      />
 
       {/* 2. ARCHITECTURAL SPLIT HERO SECTION */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-1">
@@ -567,19 +590,6 @@ export function CatalogSection({
           totalProductsCount={products.length}
         />
       </div>
-
-      {/* 2.1 FINDIT SMART SOLUTIONS — Desire-to-Revenue Problem-First Search */}
-      <SmartSolutionsWidget
-        products={products}
-        language={language}
-        currency={currency}
-        rates={{ ETB: 1, USD: rates.USD, EUR: rates.EUR }}
-        user={user}
-        onSelectProduct={onSelectProduct}
-        onAddToCart={(product) => onAddToCart(product, 1)}
-        onOpenPortal={onOpenSmartSolutions}
-        onNotify={(msg) => onNotify?.(msg)}
-      />
 
       {/* 2A. LIVE INTERACTIVE BUDGET & CITY MATCHER ("What Can I Buy Right Now?") */}
       <BudgetShopStudio

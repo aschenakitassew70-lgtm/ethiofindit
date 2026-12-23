@@ -219,6 +219,15 @@ export function TopBar({
   // Unified, architecturally curated feature ribbon — ALL existing destinations preserved
   const mobilityAndCommerce: RibbonEntry[] = [
     {
+      id: 'smart-solutions',
+      label: isAm ? 'Smart Solutions' : 'Smart Solutions',
+      icon: Sparkles,
+      accent: 'champagne',
+      active: activeTab === 'smart-solutions',
+      onClick: () => onTabChange('smart-solutions'),
+      title: 'FINDIT Smart Solutions — Customer Desire-to-Revenue Engine',
+    },
+    {
       id: 'motor-exchange',
       label: isAm ? 'ሞተር ኤክስቼንጅ' : 'Motor Exchange',
       icon: Motorbike,
@@ -356,15 +365,6 @@ export function TopBar({
       active: activeTab === 'wealth-ecosystem',
       onClick: () => onTabChange('wealth-ecosystem'),
       title: "Owner's Command Center, Continuous Wealth Cycle & Children 8 to Infinity",
-    },
-    {
-      id: 'smart-solutions',
-      label: isAm ? 'Smart Solutions' : 'Smart Solutions',
-      icon: Sparkles,
-      accent: 'champagne',
-      active: activeTab === 'smart-solutions',
-      onClick: () => onTabChange('smart-solutions'),
-      title: 'FINDIT Smart Solutions — Customer Desire-to-Revenue Engine',
     },
     {
       id: 'ai-corporation',

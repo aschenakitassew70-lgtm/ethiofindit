@@ -172,7 +172,7 @@ export function SmartSolutionsWidget({
   return (
     <section
       aria-label="FINDIT Smart Solutions"
-      className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-2"
+      className="max-w-7xl mx-auto px-4 sm:px-6 pt-0 pb-0"
     >
       <div className="bg-[#FAF8F3] dark:bg-[#0F1713] border border-[#C5A059]/30 rounded-xl p-5 sm:p-7 space-y-5">
         {/* Heading row */}
