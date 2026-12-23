@@ -275,7 +275,7 @@ export function AiCommandCenter({
     setLoading(true);
     setError('');
     try {
-      const res = await safeFetchJson<CommandOverview & { error?: string }>('/api/admin/ai-command/overview', {
+      const res = await safeFetchJson<Record<string, any> & { error?: string }>('/api/admin/ai-command/overview', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (!res.ok || !res.data) {
@@ -537,7 +537,7 @@ export function AiCommandCenter({
     }
     setSubmittingReq(true);
     try {
-      const res = await safeFetchJson<{ request: BuyerRequestRow; matchedOffers: SupplierOfferRow[] }>(
+      const res = await safeFetchJson<{ request: BuyerRequestRow; matchedOffers: BuyerOfferRow[] }>(
         '/api/ai-command/buyer-requests',
         {
           method: 'POST',
@@ -662,7 +662,18 @@ export function AiCommandCenter({
         );
         return;
       }
-      setSupportAnswer(res.data);
+      setSupportAnswer({
+        answer: res.data.answer,
+        matchedProducts: (res.data.suggestedProducts || []).map((p) => ({
+          id: p.id,
+          title: p.title,
+          title_am: p.title,
+          price_etb: p.priceEtb,
+          city: p.city,
+          moq: 1,
+          wholesale_price_etb: null,
+        })),
+      });
     } finally {
       setSupportLoading(false);
     }

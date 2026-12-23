@@ -2650,66 +2650,48 @@ service cloud.firestore {
     }
 
     match /money_suppliers/{supplierUid} {
-      allow get: if isValidId(supplierUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(supplierUid) && isAdmin() && isValidMoneySupplier(incoming()) && incoming().supplier_uid == supplierUid;
-      allow delete: if isValidId(supplierUid) && isAdmin();
     }
 
     match /money_matches/{matchUid} {
-      allow get: if isValidId(matchUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(matchUid) && isAdmin() && isValidMoneyMatch(incoming()) && incoming().match_uid == matchUid;
-      allow delete: if isValidId(matchUid) && isAdmin();
     }
 
     match /money_quotations/{quotationUid} {
-      allow get: if isValidId(quotationUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(quotationUid) && isAdmin() && isValidMoneyQuotation(incoming()) && incoming().quotation_uid == quotationUid;
-      allow delete: if isValidId(quotationUid) && isAdmin();
     }
 
     match /money_transactions/{txUid} {
-      allow get: if isValidId(txUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(txUid) && isAdmin() && isValidMoneyTransaction(incoming()) && incoming().tx_uid == txUid;
-      allow delete: if isValidId(txUid) && isAdmin();
     }
 
     match /money_commissions/{commissionUid} {
-      allow get: if isValidId(commissionUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(commissionUid) && isAdmin() && isValidMoneyCommission(incoming()) && incoming().commission_uid == commissionUid;
-      allow delete: if isValidId(commissionUid) && isAdmin();
     }
 
     match /money_expenses/{expenseUid} {
-      allow get: if isValidId(expenseUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(expenseUid) && isAdmin() && isValidMoneyExpense(incoming()) && incoming().expense_uid == expenseUid;
-      allow delete: if isValidId(expenseUid) && isAdmin();
     }
 
     match /money_tasks/{taskUid} {
-      allow get: if isValidId(taskUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(taskUid) && isAdmin() && isValidMoneyTask(incoming()) && incoming().task_uid == taskUid;
-      allow delete: if isValidId(taskUid) && isAdmin();
     }
 
     match /money_worker_logs/{logUid} {
-      allow get: if isValidId(logUid) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(logUid) && isAdmin() && isValidMoneyWorkerLog(incoming()) && incoming().log_uid == logUid;
-      allow delete: if isValidId(logUid) && isAdmin();
     }
 
     match /money_settings/{settingKey} {
-      allow get: if isValidId(settingKey) && isAdmin();
-      allow list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(settingKey) && isAdmin() && isValidMoneySetting(incoming()) && incoming().setting_key == settingKey;
-      allow delete: if isValidId(settingKey) && isAdmin();
     }
 
     // JIJI MOTORCYCLE LIVE DISCOVERY COLLECTIONS (6 new, completing 11 motorcycle_*)
@@ -2816,46 +2798,62 @@ service cloud.firestore {
 
     // CHILD 6 & CHILDREN 8-INFINITY (strict owner-only isolation, compact compiled size)
     match /wealth_empire_meta/{metaId} {
-      allow get, list: if isAdmin();
+      allow read: if isAdmin();
       allow create, update: if isValidId(metaId) && isAdmin() && incoming().meta_id == metaId && incoming().keys().size() <= 20;
       allow delete: if false;
     }
 
     match /wealth_empire_assets/{assetUid} {
-      allow get, list: if isAdmin();
+      allow read: if isAdmin();
       allow create: if isValidId(assetUid) && isAdmin() && incoming().asset_uid == assetUid && incoming().seq_num is number && incoming().asset_number is string && incoming().keys().size() <= 64;
       allow update: if isValidId(assetUid) && isAdmin() && incoming().asset_uid == assetUid && incoming().asset_number == existing().asset_number && incoming().seq_num == existing().seq_num && incoming().keys().size() <= 64;
       allow delete: if false;
     }
 
     match /wealth_empire_opportunities/{oppUid} {
-      allow get, list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(oppUid) && isAdmin() && incoming().opp_uid == oppUid && incoming().keys().size() <= 40;
-      allow delete: if isValidId(oppUid) && isAdmin();
     }
 
     match /wealth_empire_income_ledger/{entryUid} {
-      allow get, list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(entryUid) && isAdmin() && incoming().entry_uid == entryUid && incoming().amount_usd is number && incoming().amount_usd >= 0 && incoming().keys().size() <= 20;
-      allow delete: if isValidId(entryUid) && isAdmin();
     }
 
     match /wealth_empire_documents/{docUid} {
-      allow get, list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(docUid) && isAdmin() && incoming().doc_uid == docUid && incoming().keys().size() <= 20;
-      allow delete: if isValidId(docUid) && isAdmin();
     }
 
     match /wealth_empire_audit_log/{logUid} {
-      allow get, list: if isAdmin();
+      allow read: if isAdmin();
       allow create: if isValidId(logUid) && isAdmin() && incoming().log_uid == logUid && incoming().keys().size() <= 12;
       allow update, delete: if false;
     }
 
     match /ecosystem_records/{recordUid} {
-      allow get, list: if isAdmin();
+      allow read, delete: if isAdmin();
       allow create, update: if isValidId(recordUid) && isAdmin() && incoming().record_uid == recordUid && incoming().domain is string && incoming().child_id is string && incoming().keys().size() <= 32;
-      allow delete: if isValidId(recordUid) && isAdmin();
+    }
+
+    // CUSTOMER DESIRE-TO-REVENUE ENGINE (compact hardened rules)
+    function isD2RUserType(t) { return t in ['saved_search', 'price_alert', 'reorder_reminder', 'review', 'referral_request']; }
+
+    match /d2r_customer_records/{recordUid} {
+      allow get, delete: if isValidId(recordUid) && (isOwner(existing().owner_uid) || isAdmin());
+      allow list: if isOwner(resource.data.owner_uid) || isAdmin();
+      allow create: if isValidId(recordUid) && incoming().record_uid == recordUid && incoming().keys().size() <= 20 && (isAdmin() || (isOwner(incoming().owner_uid) && isD2RUserType(incoming().record_type)));
+      allow update: if isValidId(recordUid) && incoming().record_uid == recordUid && incoming().keys().size() <= 20 && (isAdmin() || (isOwner(existing().owner_uid) && incoming().owner_uid == existing().owner_uid && incoming().record_type == existing().record_type && existing().record_type in ['saved_search', 'price_alert', 'reorder_reminder']));
+    }
+
+    match /d2r_events/{eventUid} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isValidId(eventUid) && incoming().event_uid == eventUid && isOwner(incoming().actor_uid) && incoming().keys().size() <= 18;
+    }
+
+    match /d2r_owner_records/{recordUid} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isValidId(recordUid) && isAdmin() && incoming().record_uid == recordUid && incoming().keys().size() <= 24;
     }
   }
 }

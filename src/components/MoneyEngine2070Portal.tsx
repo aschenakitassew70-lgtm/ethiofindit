@@ -473,7 +473,13 @@ export function MoneyEngine2070Portal({
             commissionPct: commPct,
           }),
         });
-        setCalcResult(res);
+        setCalcResult({
+          totalCostEtb: Number(res.totalCostEtb || 0),
+          totalRevenueEtb: Number(res.totalRevenueEtb || 0),
+          grossProfitEtb: Number(res.grossProfitEtb || 0),
+          marginPct: Number(res.marginPct || 0),
+          brokerCommissionEtb: Number(res.brokerCommissionEtb || 0),
+        });
         return;
       } catch {
         // fall through to exact deterministic client formula

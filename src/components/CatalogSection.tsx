@@ -80,6 +80,7 @@ import {
   AutonomousDealFinderBar,
   MarketDemandRadarTicker,
 } from './AutonomousCommerceModules';
+import { SmartSolutionsWidget } from './desire/SmartSolutionsWidget';
 
 interface CatalogSectionProps {
   products: Product[];
@@ -146,6 +147,7 @@ interface CatalogSectionProps {
   onOpenArbaMinchParts?: (initialTab?: 'catalog' | 'compatibility' | 'delivery' | 'wholesale' | 'admin') => void;
   onOpenMoneyEngine?: (initialTab?: 'mission' | 'revenue') => void;
   onOpenPaidTasks?: (initialTab?: 'platforms' | 'tasks' | 'upload' | 'admin') => void;
+  onOpenSmartSolutions?: () => void;
   catalogVersion?: number;
 }
 
@@ -186,6 +188,8 @@ export function CatalogSection({
   onMaxUsdTierChange,
   cityFilter,
   onCityFilterChange,
+  countryFilter,
+  onChangeCountry,
   conditionFilter,
   onConditionFilterChange,
   minPriceEtb = '',
@@ -227,6 +231,7 @@ export function CatalogSection({
   onOpenArbaMinchParts,
   onOpenMoneyEngine,
   onOpenPaidTasks,
+  onOpenSmartSolutions,
   catalogVersion = 0,
 }: CatalogSectionProps) {
   const t = COPY[language];
@@ -562,6 +567,19 @@ export function CatalogSection({
           totalProductsCount={products.length}
         />
       </div>
+
+      {/* 2.1 FINDIT SMART SOLUTIONS — Desire-to-Revenue Problem-First Search */}
+      <SmartSolutionsWidget
+        products={products}
+        language={language}
+        currency={currency}
+        rates={{ ETB: 1, USD: rates.USD, EUR: rates.EUR }}
+        user={user}
+        onSelectProduct={onSelectProduct}
+        onAddToCart={(product) => onAddToCart(product, 1)}
+        onOpenPortal={onOpenSmartSolutions}
+        onNotify={(msg) => onNotify?.(msg)}
+      />
 
       {/* 2A. LIVE INTERACTIVE BUDGET & CITY MATCHER ("What Can I Buy Right Now?") */}
       <BudgetShopStudio

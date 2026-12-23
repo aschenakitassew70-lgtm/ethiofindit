@@ -200,7 +200,10 @@ export function installSafeApiFetchGuard(): void {
   fetchGuardInstalled = true;
   const nativeFetch = window.fetch.bind(window);
 
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const wrappedFetch: typeof window.fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const rawUrl =
       typeof input === 'string'
         ? input
@@ -267,4 +270,23 @@ export function installSafeApiFetchGuard(): void {
       );
     }
   };
+
+  try {
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (desc && !desc.configurable && !desc.writable) {
+      // Runtime defines fetch as non-configurable getter-only; skip global monkey-patch safely.
+      return;
+    }
+    if (!desc || desc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: wrappedFetch,
+        configurable: true,
+        writable: true,
+      });
+    } else if (desc.writable) {
+      window.fetch = wrappedFetch;
+    }
+  } catch {
+    // Non-fatal: safeFetchJson still protects direct callers when global fetch is locked.
+  }
 }

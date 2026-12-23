@@ -4790,6 +4790,85 @@
         "updated_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["record_uid", "domain", "child_id", "title", "status", "created_at", "updated_at"]
+    },
+    "D2RCustomerRecord": {
+      "title": "D2RCustomerRecord",
+      "description": "User-owned saved searches, price alerts, reorder reminders, verified post-purchase reviews, referral requests, and admin-verified loyalty entries",
+      "type": "object",
+      "properties": {
+        "record_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "owner_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "record_type": { "type": "string", "enum": ["saved_search", "price_alert", "reorder_reminder", "review", "referral_request", "loyalty_entry"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "query_text": { "type": "string", "maxLength": 400 },
+        "product_id": { "type": "number" },
+        "category_slug": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "target_price_etb": { "type": "number" },
+        "current_price_etb": { "type": "number" },
+        "rating": { "type": "number" },
+        "feedback_text": { "type": "string", "maxLength": 800 },
+        "points_delta": { "type": "number" },
+        "reward_etb": { "type": "number" },
+        "referral_code": { "type": "string", "maxLength": 64 },
+        "interval_days": { "type": "number" },
+        "next_due_at": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "triggered", "paused", "pending_verification", "verified", "redeemed", "rejected"] },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["record_uid", "owner_uid", "record_type", "title", "status", "created_at", "updated_at"]
+    },
+    "D2RFunnelEvent": {
+      "title": "D2RFunnelEvent",
+      "description": "Real commercial funnel and 10-stage customer journey event logged on authenticated user actions (admin-read)",
+      "type": "object",
+      "properties": {
+        "event_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "actor_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "session_id": { "type": "string", "maxLength": 80 },
+        "stage": { "type": "string", "enum": ["discover", "understand", "compare", "convince", "choose", "purchase", "receive", "experience", "review", "return", "abandon", "search", "product_view", "seller_inquiry", "qualified_lead", "checkout_start"] },
+        "product_id": { "type": "number" },
+        "product_title": { "type": "string", "maxLength": 180 },
+        "category_slug": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "problem_query": { "type": "string", "maxLength": 300 },
+        "budget_etb": { "type": "number" },
+        "value_etb": { "type": "number" },
+        "commission_etb": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "language": { "type": "string", "enum": ["en", "am"] },
+        "matched_count": { "type": "number" },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["event_uid", "actor_uid", "stage", "created_at"]
+    },
+    "D2ROwnerRecord": {
+      "title": "D2ROwnerRecord",
+      "description": "Owner-only autonomous daily analysis snapshots, gated improvement proposals, real CAC entries, and seller coaching logs",
+      "type": "object",
+      "properties": {
+        "record_uid": { "type": "string", "minLength": 3, "maxLength": 96 },
+        "record_type": { "type": "string", "enum": ["daily_analysis", "improvement_proposal", "cac_expense", "seller_coaching_note"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 1200 },
+        "evidence": { "type": "string", "maxLength": 800 },
+        "impact_stage": { "type": "string", "maxLength": 64 },
+        "amount_etb": { "type": "number" },
+        "estimated_cost_etb": { "type": "number" },
+        "requires_owner_approval": { "type": "boolean" },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "product_id": { "type": "number" },
+        "seller_name": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["pending_approval", "approved", "applied", "rejected", "logged"] },
+        "channel": { "type": "string", "maxLength": 80 },
+        "period_key": { "type": "string", "maxLength": 32 },
+        "metrics_json": { "type": "string", "maxLength": 2000 },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["record_uid", "record_type", "title", "status", "created_at", "updated_at"]
     }
   },
   "firestore": {
@@ -5276,6 +5355,18 @@
     "/ecosystem_records/{record_uid}": {
       "schema": "EcosystemRecord",
       "description": "Owner-private records for Child 6 Zero-Capital/Fund phases and Children 8 to Infinity"
+    },
+    "/d2r_customer_records/{record_uid}": {
+      "schema": "D2RCustomerRecord",
+      "description": "User-owned saved searches, price alerts, reorder reminders, verified reviews, referral requests, and admin-verified loyalty entries"
+    },
+    "/d2r_events/{event_uid}": {
+      "schema": "D2RFunnelEvent",
+      "description": "Real commercial funnel and 10-stage customer journey event records (admin-read)"
+    },
+    "/d2r_owner_records/{record_uid}": {
+      "schema": "D2ROwnerRecord",
+      "description": "Owner-private autonomous daily analyses, approval-gated improvement proposals, CAC entries, and seller coaching logs"
     }
   }
 }

@@ -285,10 +285,9 @@ export function EarnWithFinditPortal({
         });
       setCatalog(mapped);
       setCatalogStats({
-        totalProducts: products.length,
-        rewardedProducts: mapped.filter((m) => m.referral_reward_etb > 0).length,
-        paidOrdersCount: 0,
-        totalVerifiedEtb: 0,
+        activeRewardProducts: mapped.filter((m) => m.referral_reward_etb > 0).length,
+        totalPromoterLinks: 0,
+        totalVerifiedSales: 0,
       });
     }
     setLoadingCatalog(false);
@@ -297,16 +296,26 @@ export function EarnWithFinditPortal({
   const loadPromoterDashboard = useCallback(async () => {
     if (!authToken) return;
     setLoadingPromoter(true);
-    const res = await safeFetchJson<{
-      summary: { totalClicks: number; pendingCommissionEtb: number; owedCommissionEtb: number; paidCommissionEtb: number; pendingWithdrawEtb: number };
-      links: Array<Record<string, unknown>>;
-      commissions: Array<Record<string, unknown>>;
-      payouts: Array<Record<string, unknown>>;
-    }>('/api/earn-with-findit/my-dashboard', {
+    const res = await safeFetchJson<Record<string, any>>('/api/earn-with-findit/my-dashboard', {
       headers: { Authorization: `Bearer ${authToken}` },
     });
     if (res.ok && res.data?.summary) {
-      setPromoterData(res.data);
+      setPromoterData({
+        summary: {
+          totalClicks: Number(res.data.summary.totalClicks || 0),
+          totalInquiries: Number(res.data.summary.totalInquiries || 0),
+          pendingEtb: Number(res.data.summary.pendingEtb ?? res.data.summary.pendingCommissionEtb ?? 0),
+          confirmedEtb: Number(res.data.summary.confirmedEtb ?? res.data.summary.owedCommissionEtb ?? 0),
+          reservedOrPaidPayoutsEtb: Number(
+            res.data.summary.reservedOrPaidPayoutsEtb ?? res.data.summary.paidCommissionEtb ?? 0,
+          ),
+          availableToWithdrawEtb: Number(res.data.summary.availableToWithdrawEtb || 0),
+        },
+        links: Array.isArray(res.data.links) ? res.data.links : [],
+        inquiries: Array.isArray(res.data.inquiries) ? res.data.inquiries : [],
+        commissions: Array.isArray(res.data.commissions) ? res.data.commissions : [],
+        payouts: Array.isArray(res.data.payouts) ? res.data.payouts : [],
+      });
     }
     setLoadingPromoter(false);
   }, [authToken]);

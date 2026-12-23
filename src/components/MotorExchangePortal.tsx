@@ -2608,7 +2608,7 @@ export function MotorExchangePortal({
 
           {/* SECTION 10: STICKY COMPARE MOTORCYCLES TRAY */}
           {comparedItems.length > 0 && (
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[94vw] max-w-3xl rounded-xl border border-[#2F8EFF]/50 bg-[#0A1019]/95 backdrop-blur-md px-4 py-3 shadow-2xl flex items-center justify-between gap-4">
+            <div className="fixed bottom-[132px] md:bottom-[72px] lg:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[94vw] max-w-3xl rounded-xl border border-[#2F8EFF]/50 bg-[#0A1019]/95 backdrop-blur-md px-4 py-3 shadow-2xl flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
                 <GitCompare className="w-4 h-4 text-[#52A4FF] shrink-0" />
                 <div className="min-w-0">

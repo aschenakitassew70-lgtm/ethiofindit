@@ -282,7 +282,7 @@ export function AiAssistantDrawer({
             const qLow = cleanQuery.toLowerCase();
             const localMatches = products
               .filter((p) =>
-                `${p.title_en} ${p.title_am || ''} ${p.category_slug} ${p.city_origin || ''}`
+                `${p.title} ${p.title_am || ''} ${p.category_slug} ${p.city_origin || ''}`
                   .toLowerCase()
                   .includes(qLow.split(/\s+/)[0] || ''),
               )

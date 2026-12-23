@@ -1116,6 +1116,26 @@ export function SideBrowseDrawer({
                         </button>
                         <button
                           type="button"
+                          onClick={() => act(() => onTabChange('smart-solutions'))}
+                          className={`w-full px-5 min-h-[52px] flex items-center justify-between text-sm bg-[#0F291E] hover:bg-[#173A2B] text-[#FAF8F3] transition-colors text-left border-b border-[#C5A059]/30 ${
+                            activeTab === 'smart-solutions' ? 'font-bold ring-1 ring-[#C5A059]' : ''
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Sparkles className="w-5 h-5 text-[#DFC48C] shrink-0" />
+                            <span className="truncate">
+                              <span className="block font-bold text-[#DFC48C]">FINDIT SMART SOLUTIONS</span>
+                              <span className="block text-[10px] text-[#B8CEC2] truncate">
+                                Desire-to-Revenue · 10-Part Guide · Seller Success
+                              </span>
+                            </span>
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#C5A059] text-[#0B100D] font-bold shrink-0">
+                            D2R
+                          </span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => act(() => onTabChange('ai-corporation'))}
                           className={`w-full px-5 min-h-[52px] flex items-center justify-between text-sm bg-[#0E1520] hover:bg-[#152030] text-[#FAF8F3] transition-colors text-left border-b border-white/10 ${
                             activeTab === 'ai-corporation' ? 'font-bold ring-1 ring-[#C59B38]' : ''

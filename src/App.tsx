@@ -73,6 +73,8 @@ import { FinditAiWorldPortal } from './components/FinditAiWorldPortal';
 import { FinditVentureFoundryPortal } from './components/FinditVentureFoundryPortal';
 import { FinditPropertyGuardianPortal } from './components/FinditPropertyGuardianPortal';
 import { GlobalWealthEcosystemPortal } from './components/GlobalWealthEcosystemPortal';
+import { DesireToRevenuePortal } from './components/desire/DesireToRevenuePortal';
+import { trackD2REvent } from './services/firestoreDesireToRevenue';
 import { MoneyEngine2070Portal, type MoneyEngineTab } from './components/MoneyEngine2070Portal';
 import { PaidTasksPortal, type PaidTasksTab } from './components/PaidTasksPortal';
 import { CarsPortal } from './components/CarsPortal';
@@ -171,6 +173,7 @@ const ALL_VALID_TABS: ActiveTab[] = [
   'findit-venture-foundry',
   'property',
   'wealth-ecosystem',
+  'smart-solutions',
   'cashflow-first',
   'ai-corporation',
   'motorcycles-spare-parts',
@@ -289,6 +292,11 @@ const PUBLIC_SEO_TAB_META: Record<string, { title: string; description: string }
     title: "WEALTH 8–∞ · Owner's Command Center & Children 8 to Infinity | FINDIT",
     description:
       'Global Capital & Treasury, Trade, Infrastructure & Energy, IP Empire, Distribution, R&D, Enterprise Builder, Risk Protection, and Infinite Specialization Engine.',
+  },
+  'smart-solutions': {
+    title: 'FINDIT SMART SOLUTIONS · Customer Desire-to-Revenue Engine',
+    description:
+      "Tell us what you need. We'll help you find the right solution with honest comparisons, 10-part guides, Seller Success tools, and real conversion analytics.",
   },
   'money-engine': {
     title: 'FINDIT MONEY ENGINE 2070 · Discover Opportunities, Connect People & Generate Revenue',
@@ -462,6 +470,13 @@ function resolveTabFromLocation(pathname: string, search: string): ActiveTab {
     cleanSlug.startsWith('wealth-ecosystem/')
   ) {
     return 'wealth-ecosystem';
+  }
+  if (
+    cleanSlug === 'smart-solutions' ||
+    cleanSlug === 'desire-to-revenue' ||
+    cleanSlug.startsWith('smart-solutions/')
+  ) {
+    return 'smart-solutions';
   }
   if (cleanSlug === 'cashflow-first' || cleanSlug.startsWith('cashflow-first/')) return 'cashflow-first';
   if (
@@ -1692,6 +1707,8 @@ export default function App() {
                 ? '/property'
               : nextTab === 'wealth-ecosystem'
                 ? '/wealth-ecosystem'
+              : nextTab === 'smart-solutions'
+                ? '/smart-solutions'
               : nextTab === 'cashflow-first'
                 ? '/cashflow-first'
               : nextTab === 'ai-corporation'
@@ -1754,6 +1771,15 @@ export default function App() {
       priceEtb: p.price_etb,
       brandTag: p.brand,
     });
+    void trackD2REvent({
+      stage: 'product_view',
+      product_id: p.id,
+      product_title: p.title,
+      category_slug: p.category_slug,
+      city: p.city,
+      value_etb: p.price_etb,
+      language,
+    });
     try {
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.delete('product');
@@ -1792,6 +1818,15 @@ export default function App() {
       productTitle: product.title,
       categorySlug: product.category_slug,
       priceEtb: product.price_etb,
+    });
+    void trackD2REvent({
+      stage: 'checkout_start',
+      product_id: product.id,
+      product_title: product.title,
+      category_slug: product.category_slug,
+      city: product.city,
+      value_etb: product.price_etb * qty,
+      language,
     });
     notify(`Added "${product.title}" to cart.`);
   }
@@ -2033,6 +2068,7 @@ export default function App() {
               setPaidTasksInitialTab(t || 'platforms');
               handleTabNavigate('paid-tasks');
             }}
+            onOpenSmartSolutions={() => handleTabNavigate('smart-solutions')}
           />
         )}
 
@@ -2290,6 +2326,22 @@ export default function App() {
             onOpenPropertyEmpire={() => handleTabNavigate('property')}
             onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'smart-solutions' && (
+          <DesireToRevenuePortal
+            products={products}
+            language={language}
+            currency={currency}
+            rates={{ ETB: 1, USD: rates.USD, EUR: rates.EUR }}
+            user={user}
+            isOwner={Boolean(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com')}
+            onBack={() => handleTabNavigate('marketplace')}
+            onSelectProduct={handleSelectProduct}
+            onAddToCart={(product) => handleAddToCart(product, 1)}
+            onOpenAuth={() => setAuthOpen(true)}
+            onNotify={(msg) => notify(msg)}
           />
         )}
 
@@ -3270,6 +3322,9 @@ export default function App() {
                 <a href="/wealth-ecosystem" onClick={(e) => { e.preventDefault(); handleTabNavigate('wealth-ecosystem'); }} className="hover:text-[#DFC48C] font-semibold text-emerald-300">
                   WEALTH 8–∞ · Command Center &amp; Infinite Specialization
                 </a>
+                <a href="/smart-solutions" onClick={(e) => { e.preventDefault(); handleTabNavigate('smart-solutions'); }} className="hover:text-[#DFC48C] font-semibold text-[#DFC48C]">
+                  FINDIT SMART SOLUTIONS · Customer Desire-to-Revenue Engine
+                </a>
                 <a href="/motor-parts-universe" onClick={(e) => { e.preventDefault(); handleTabNavigate('motor-parts-universe'); }} className="hover:text-[#DFC48C] font-semibold text-[#C5A059]">
                   FINDIT Motor Parts Universe (12 Departments)
                 </a>
@@ -3649,6 +3704,7 @@ export default function App() {
         authToken={authToken}
         currency={currency}
         rates={rates}
+        language={language}
         onAuthSuccess={handleAuthSessionSuccess}
         onLogout={handleLogout}
         onNotify={notify}
@@ -3997,29 +4053,17 @@ export default function App() {
         </div>
       )}
 
-      {/* Desktop Floating AI COMMAND CENTER Launcher (accessible via TopBar & Side Drawer on mobile) */}
-      {activeTab !== 'ai-command' && (
-        <button
-          type="button"
-          onClick={() => handleTabNavigate('ai-command')}
-          aria-label="Open FINDIT AI COMMAND CENTER"
-          className="hidden md:inline-flex fixed bottom-[124px] right-4 z-40 items-center gap-2 px-3.5 py-2 rounded-xl bg-[#091510] hover:bg-[#10261D] text-[#FAF8F3] text-xs font-semibold shadow-2xl border border-[#C59B38]/75 transition-transform hover:scale-[1.02] min-h-[42px] whitespace-nowrap"
-        >
-          <Bot className="w-4 h-4 shrink-0 text-[#E2BC5B]" />
-          <span>{language === 'am' ? 'AI ማዘዣ ማዕከል (12 ወኪሎች)' : 'AI COMMAND CENTER'}</span>
-        </button>
-      )}
-
-      {/* Desktop Floating "Need Help? Chat on Telegram" Support Button */}
+      {/* Compact Desktop Telegram Help Button (AI Command Center remains in TopBar & Side Drawer) */}
       <a
         href="https://t.me/EthioFindItSupport"
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Need Help? Chat on Telegram"
-        className="hidden md:inline-flex fixed bottom-[72px] right-4 z-40 items-center gap-2 px-3.5 py-2 rounded-xl bg-[#229ED9] hover:bg-[#1E8DBF] text-white text-xs font-bold shadow-xl border border-white/25 transition-transform hover:scale-[1.02] min-h-[40px]"
+        title={language === 'am' ? 'እገዛ? በቴሌግራም ያውሩ' : 'Telegram Help'}
+        className="hidden md:inline-flex fixed bottom-[68px] right-4 z-30 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#229ED9] hover:bg-[#1E8DBF] text-white text-[11px] font-semibold shadow-lg border border-white/20 transition-colors whitespace-nowrap"
       >
         <Send className="w-3.5 h-3.5 shrink-0" />
-        <span>{language === 'am' ? 'እገዛ? በቴሌግራም ያውሩ' : 'Telegram Help'}</span>
+        <span>{language === 'am' ? 'ቴሌግራም' : 'Telegram'}</span>
       </a>
 
       <ExitIntentDealsPrompt
@@ -4033,7 +4077,7 @@ export default function App() {
         <div
           role="region"
           aria-label="Analytics privacy preference"
-          className="fixed bottom-20 md:bottom-6 left-3 right-3 sm:right-auto sm:max-w-xs z-30 bg-[#0C120F]/95 text-[#FAF8F3] border border-[#C59B38]/40 rounded-xl p-3 shadow-2xl text-[11px] space-y-2"
+          className="fixed bottom-[132px] md:bottom-[72px] lg:bottom-4 left-1/2 -translate-x-1/2 w-[min(94vw,520px)] z-30 bg-[#0C120F]/95 text-[#FAF8F3] border border-[#C59B38]/40 rounded-xl px-3.5 py-2.5 shadow-2xl text-[11px] flex flex-wrap items-center justify-between gap-2"
         >
           <p className="text-[#CBD2D9] leading-relaxed">
             We use anonymous first-party analytics to improve search accuracy and product availability across Ethiopia. No personal messages or passwords are ever collected.

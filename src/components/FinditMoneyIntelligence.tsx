@@ -79,7 +79,7 @@ export function FinditMoneyIntelligence({
     setLoading(true);
     setError('');
     try {
-      const res = await safeFetchJson<OvernightDashboardPayload>('/api/admin/overnight-money-hunt/overview', {
+      const res = await safeFetchJson<Record<string, any>>('/api/admin/overnight-money-hunt/overview', {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (!res.ok || !res.data) {

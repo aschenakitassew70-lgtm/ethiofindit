@@ -224,7 +224,15 @@ export function ProductDetailModal({
           if (Array.isArray(data.reviews)) setReviews(data.reviews);
           if (Array.isArray(data.related)) setRelated(data.related);
           if (data.sellerStats) setSellerStats(data.sellerStats as typeof sellerStats);
-          if (Array.isArray(data.priceHistory)) setPriceHistory(data.priceHistory);
+          if (Array.isArray(data.priceHistory)) {
+            setPriceHistory(
+              data.priceHistory.map((h) => ({
+                old_price_etb: h.old_price_etb,
+                new_price_etb: h.new_price_etb,
+                created_at: h.changed_at,
+              })),
+            );
+          }
         })
         .catch(() => {});
 
@@ -234,7 +242,16 @@ export function ProductDetailModal({
         .then((res) => {
           const d = res.data;
           if (res.ok && d && Array.isArray(d.bundleItems) && d.bundleItems.length > 0) {
-            setBundleData(d);
+            const savings = Number(d.savingsEtb || 0);
+            const total = Number(d.totalEtb || 0);
+            const orig = total + savings;
+            setBundleData({
+              bundleItems: d.bundleItems,
+              bundleOriginalEtb: orig,
+              bundleDiscountEtb: savings,
+              bundleTotalEtb: total,
+              savingsPercent: orig > 0 ? Math.round((savings / orig) * 100) : 0,
+            });
           }
         })
         .catch(() => {});
@@ -593,8 +610,9 @@ export function ProductDetailModal({
         return;
       }
     }
-    if (product?.source_url) {
-      window.open(product.source_url, '_blank', 'noopener,noreferrer');
+    const fallbackUrl = (product as unknown as { source_url?: string } | null)?.source_url;
+    if (fallbackUrl) {
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
     }
   }
 

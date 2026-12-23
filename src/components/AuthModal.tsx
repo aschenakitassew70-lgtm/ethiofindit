@@ -49,7 +49,7 @@ import {
   updateSupabaseEscrowState,
   updateSupabasePassword,
 } from '../services/supabaseMarketplace';
-import type { CurrencyCode, MarketplaceUser, Order, SellerNotification } from '../types/marketplace';
+import type { CurrencyCode, LanguageCode, MarketplaceUser, Order, SellerNotification } from '../types/marketplace';
 
 function GoogleLogo() {
   return (
@@ -84,6 +84,7 @@ interface AuthModalProps {
   onAuthSuccess: (token: string, user: MarketplaceUser) => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
+  language?: LanguageCode;
   recoveryMode?: boolean;
   onRecoveryComplete?: () => void;
 }
@@ -98,6 +99,7 @@ export function AuthModal({
   onAuthSuccess,
   onLogout,
   onNotify,
+  language = 'en',
   recoveryMode = false,
   onRecoveryComplete,
 }: AuthModalProps) {
