@@ -4,6 +4,7 @@ import path from 'node:path';
 import type express from 'express';
 import { createGeminiClient, logAiUsage } from './aiEngine.ts';
 import { db as mainDb } from './db.ts';
+import { isEcosystemAutomationsStopped } from './ecosystemStopSignal.ts';
 import { findit2070AutoDb } from './findit2070AutonomousEngine.ts';
 import { openSafeDatabase } from './safeSqlite.ts';
 
@@ -875,6 +876,7 @@ export function registerFinditEmpireRoutes(
         ok: true,
         platformName: 'FINDIT EMPIRE',
         subtitle: 'Global Business Creation, Ownership & Operations Network (Child Platform #2)',
+        globalAutomationsStopped: isEcosystemAutomationsStopped(),
         architectureHierarchy: {
           parent: 'FINDIT ETHIO (Connects the Commercial World)',
           child1: 'FINDIT 2070 (Discovers & Designs)',
@@ -1402,6 +1404,12 @@ export function startFinditEmpireScheduler(): void {
   if (empireTimer) return;
   const tick = () => {
     try {
+      if (isEcosystemAutomationsStopped()) {
+        empireDb
+          .prepare("UPDATE emp_scheduler_state SET last_summary = ? WHERE worker_key = 'empire_ops_loop'")
+          .run('PAUSED BY FINDIT ∞ GLOBAL STOP ALL AUTOMATIONS');
+        return;
+      }
       const queued = safeScalar(empireDb, "SELECT COUNT(*) AS val FROM emp_tasks WHERE status = 'queued'");
       const pendingApr = safeScalar(empireDb, "SELECT COUNT(*) AS val FROM emp_approvals WHERE status = 'pending'");
       const activeVen = safeScalar(empireDb, 'SELECT COUNT(*) AS val FROM emp_ventures');

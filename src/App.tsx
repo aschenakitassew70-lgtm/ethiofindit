@@ -1091,12 +1091,6 @@ export default function App() {
     const unsubFb = onAuthStateChanged(auth, async (fbUser) => {
       if (!mounted || !fbUser) return;
       try {
-        const hasExpressSession = Boolean(sessionStorage.getItem('ethiofindit_auth_token_v1'));
-        if (hasExpressSession) return;
-      } catch {
-        // ignore
-      }
-      try {
         const idToken = await fbUser.getIdToken();
         if (fbUser.emailVerified) {
           const pendingKey = `ethiofindit_fb_pending_profile_${fbUser.uid}`;
@@ -1136,6 +1130,43 @@ export default function App() {
             }
           } catch {
             // ignore
+          }
+
+          // Exchange Firebase token for a live Express session token when the backend is active
+          let alreadyValidExpress = false;
+          try {
+            const cur = sessionStorage.getItem('ethiofindit_auth_token_v1') || '';
+            if (cur) {
+              const checkRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${cur}` } });
+              if (checkRes.ok) {
+                const checkJson = await checkRes.json().catch(() => null);
+                if (checkJson?.user) alreadyValidExpress = true;
+              }
+            }
+          } catch {
+            // ignore
+          }
+
+          if (!alreadyValidExpress) {
+            try {
+              const exRes = await fetch('/api/auth/firebase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idToken }),
+              });
+              const ct = exRes.headers.get('content-type') || '';
+              if (mounted && exRes.ok && ct.includes('application/json')) {
+                const exData = (await exRes.json()) as { token?: string; user?: MarketplaceUser };
+                if (exData.token && exData.user) {
+                  handleAuthSessionSuccess(exData.token, exData.user);
+                  return;
+                }
+              }
+            } catch {
+              // fallback to Firestore profile when running static-only
+            }
+          } else {
+            return;
           }
         }
         const profile = await getCloudUserAndSellerProfile(fbUser.uid).catch(() => null);
@@ -2099,6 +2130,7 @@ export default function App() {
             authToken={authToken}
             onBackToParent={() => handleTabNavigate('marketplace')}
             onOpenFindit2070={() => handleTabNavigate('findit-2070-engine')}
+            onOpenInfinity={() => handleTabNavigate('findit-infinity')}
             onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
           />
@@ -2111,6 +2143,7 @@ export default function App() {
             authToken={authToken}
             onBackToParent={() => handleTabNavigate('marketplace')}
             onOpenInfinity={() => handleTabNavigate('findit-infinity')}
+            onOpenEmpire={() => handleTabNavigate('findit-empire')}
             onOpenAuth={() => setAuthOpen(true)}
             onNotify={notify}
           />

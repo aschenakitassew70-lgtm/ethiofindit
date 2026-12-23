@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type express from 'express';
+import { isEcosystemAutomationsStopped } from './ecosystemStopSignal.ts';
 import { openSafeDatabase } from './safeSqlite.ts';
 
 // ── Isolated persistent database (strictly additive — zero impact on existing DBs) ──
@@ -710,6 +711,9 @@ export function generateDailyReport() {
 const runningAgents = new Set<string>();
 
 export async function executeAgent(agentCode: string, triggerType: 'scheduled' | 'manual' = 'manual'): Promise<{ ok: boolean; processed: number; summary: string; error?: string }> {
+  if (triggerType === 'scheduled' && isEcosystemAutomationsStopped()) {
+    return { ok: false, processed: 0, summary: 'Paused by Global STOP ALL AUTOMATIONS switch.' };
+  }
   const agent = findit2070AutoDb.prepare('SELECT * FROM f2070_agents WHERE agent_code = ?').get(agentCode) as Record<string, unknown> | undefined;
   if (!agent) return { ok: false, processed: 0, summary: 'Unknown agent.', error: 'Unknown agent' };
   if (runningAgents.has(agentCode)) return { ok: false, processed: 0, summary: 'Agent already executing.' };
@@ -956,8 +960,10 @@ let autoLoopTimer: ReturnType<typeof setInterval> | null = null;
 export function startFindit2070AutonomousScheduler() {
   if (autoLoopTimer) return;
   const boot = setTimeout(() => {
+    if (isEcosystemAutomationsStopped()) return;
     void (async () => {
       for (const a of AGENT_DEFS) {
+        if (isEcosystemAutomationsStopped()) break;
         const row = findit2070AutoDb.prepare('SELECT state FROM f2070_agents WHERE agent_code = ?').get(a.code) as { state: string } | undefined;
         if (row?.state === 'running') await executeAgent(a.code, 'scheduled');
       }
@@ -966,12 +972,16 @@ export function startFindit2070AutonomousScheduler() {
   if (typeof boot.unref === 'function') boot.unref();
 
   autoLoopTimer = setInterval(() => {
+    if (isEcosystemAutomationsStopped()) return;
     void (async () => {
       const nowIso = new Date().toISOString();
       const due = findit2070AutoDb
         .prepare("SELECT agent_code FROM f2070_agents WHERE state = 'running' AND (next_run_at IS NULL OR next_run_at <= ?)")
         .all(nowIso) as Array<{ agent_code: string }>;
-      for (const d of due) await executeAgent(d.agent_code, 'scheduled');
+      for (const d of due) {
+        if (isEcosystemAutomationsStopped()) break;
+        await executeAgent(d.agent_code, 'scheduled');
+      }
     })().catch(() => {});
   }, 60_000);
   if (typeof autoLoopTimer.unref === 'function') autoLoopTimer.unref();

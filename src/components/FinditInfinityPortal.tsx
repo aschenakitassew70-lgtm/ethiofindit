@@ -886,7 +886,27 @@ export function FinditInfinityPortal({
                       </div>
                       <h3 className="text-sm font-semibold text-white">{String(d.title)}</h3>
                       <p className="text-slate-300">{String(d.evidence_summary)}</p>
-                      <p className="text-slate-500">Source: {String(d.source_ref)}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <p className="text-slate-500">Source: {String(d.source_ref)}</p>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `to_emp_disc_${String(d.disc_uid)}`}
+                            onClick={() =>
+                              void callAdmin(
+                                `to_emp_disc_${String(d.disc_uid)}`,
+                                '/api/infinity/admin/bridge/to-empire',
+                                'POST',
+                                { source_platform: 'infinity_discovery', uid: String(d.disc_uid) },
+                                'Discovery submitted to FINDIT EMPIRE Venture Studio (pending human approval).',
+                              )
+                            }
+                            className="px-2.5 py-1 rounded border border-amber-400/40 text-amber-300 hover:bg-amber-400/10 font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                          >
+                            Propose as EMPIRE Venture
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
@@ -935,7 +955,27 @@ export function FinditInfinityPortal({
                       <div className="text-sky-400 font-mono">{String(inv.domain)} · {String(inv.status)}</div>
                       <h3 className="text-sm font-semibold text-white">{String(inv.title)}</h3>
                       <p className="text-slate-300">{String(inv.technical_spec)}</p>
-                      <p className="text-amber-300/90">IP Check: {String(inv.comparable_ip_notes)}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <p className="text-amber-300/90">IP Check: {String(inv.comparable_ip_notes)}</p>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `to_emp_inv_${String(inv.inv_uid)}`}
+                            onClick={() =>
+                              void callAdmin(
+                                `to_emp_inv_${String(inv.inv_uid)}`,
+                                '/api/infinity/admin/bridge/to-empire',
+                                'POST',
+                                { source_platform: 'infinity_invention', uid: String(inv.inv_uid) },
+                                'Invention submitted to FINDIT EMPIRE Venture Studio (pending human approval).',
+                              )
+                            }
+                            className="px-2.5 py-1 rounded border border-amber-400/40 text-amber-300 hover:bg-amber-400/10 font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                          >
+                            Propose as EMPIRE Venture
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}

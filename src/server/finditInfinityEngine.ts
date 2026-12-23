@@ -646,6 +646,33 @@ export function syncLivingGlobalEconomicMap(actor = 'World Model Sync'): { nodes
       nodesSynced += 1;
       edgesSynced += 1;
     });
+
+    const cinvs = civDb
+      .prepare('SELECT invention_uid, title, category, hypothesis FROM civ_inventions ORDER BY created_at DESC LIMIT 3')
+      .all() as Array<{ invention_uid: string; title: string; category: string; hypothesis: string }>;
+    cinvs.forEach((iv, idx) => {
+      const ivUid = `node_cinv_${iv.invention_uid}`;
+      insNode.run(ivUid, 'INVENTIONS', cap(iv.title, 48), 'FINDIT CIVILIZATION', iv.category, cap(iv.hypothesis, 180), `findit_civilization.db:${iv.invention_uid}`, now.slice(0, 10), 82, 'prototype_blueprint', 84, 52 + idx * 14, now);
+      insEdge.run(`edge_cinv_mkt_${iv.invention_uid}`, ivUid, 'node_parent_mkt', 'transfers_technology_to', 'Invention blueprint from FINDIT CIVILIZATION', 'CIVILIZATION -> ∞ Bridge', now);
+      nodesSynced += 1;
+      edgesSynced += 1;
+    });
+  } catch {
+    // non-fatal
+  }
+
+  // Pull FINDIT ∞ Discoveries & Inventions onto Living Global Economic Map
+  try {
+    const idiscs = infDb
+      .prepare('SELECT disc_uid, title, sector, demand_score, source_ref FROM inf_discoveries ORDER BY created_at DESC LIMIT 4')
+      .all() as Array<{ disc_uid: string; title: string; sector: string; demand_score: number; source_ref: string }>;
+    idiscs.forEach((d, idx) => {
+      const dUid = `node_idisc_${d.disc_uid}`;
+      insNode.run(dUid, 'OPPORTUNITIES', cap(d.title, 48), 'FINDIT ∞', d.sector, `Evidence discovery (${d.source_ref})`, `findit_infinity.db:${d.disc_uid}`, now.slice(0, 10), Number(d.demand_score || 78), 'evidence_backed', 34 + idx * 12, 28, now);
+      insEdge.run(`edge_idisc_mkt_${d.disc_uid}`, dUid, 'node_parent_mkt', 'addresses_gap_in', 'Universal Discovery mapped by FINDIT ∞', 'FINDIT ∞ World Engine', now);
+      nodesSynced += 1;
+      edgesSynced += 1;
+    });
   } catch {
     // non-fatal
   }
@@ -668,11 +695,19 @@ function checkEcosystemDuplicates(name: string, purpose: string): {
     unique_purpose: string;
   }>;
 
+  const cleanInputName = name.trim().toLowerCase();
   for (const s of existing) {
-    const tokens = s.system_name.toLowerCase().split(/\W+/).filter((t) => t.length >= 4);
+    const baseName = s.system_name.split('(')[0].split('—')[0].trim().toLowerCase();
+    const tokens = baseName.split(/\W+/).filter((t) => t.length >= 4);
     const shared = tokens.filter((t) => haystack.includes(t));
-    if (haystack.includes(s.system_name.toLowerCase()) || shared.length >= 2) {
-      overlaps.push({ system: s.system_name, reason: `Shares domain terms (${shared.join(', ') || 'exact name'})` });
+    if (
+      (cleanInputName && (cleanInputName === baseName || cleanInputName === s.system_name.toLowerCase())) ||
+      haystack.includes(s.system_name.toLowerCase()) ||
+      (baseName.length >= 6 && cleanInputName.includes(baseName))
+    ) {
+      overlaps.push({ system: s.system_name, reason: `Matches existing platform exact name (${baseName})` });
+    } else if (shared.length >= 2) {
+      overlaps.push({ system: s.system_name, reason: `Shares domain terms (${shared.join(', ')})` });
     }
   }
 
@@ -1363,6 +1398,190 @@ export function registerFinditInfinityRoutes(
 
     recordInfAudit('Evolution Engine (PWR_10)', 'PWR_10', 'evolution_audit_completed', recommendation.slice(0, 180));
     res.status(201).json({ ok: true, audit_uid: aUid, approval_uid: aprUid, recommendation });
+  });
+
+  // Cross-Ecosystem Bridge 1: Promote FINDIT CIVILIZATION Research or Invention into FINDIT ∞
+  app.post('/api/infinity/admin/bridge/civilization-to-infinity', ...adminOnly, (req, res) => {
+    const kind = req.body?.kind === 'invention' ? 'invention' : req.body?.kind === 'research' ? 'research' : '';
+    const sourceUid = cap(req.body?.uid, 80);
+    if (!kind || !sourceUid) {
+      return res.status(400).json({ ok: false, error: 'Bridge kind (invention or research) and source uid are required.' });
+    }
+    const actor = String((req as unknown as { user?: { email?: string } }).user?.email || 'Admin');
+    const now = new Date().toISOString();
+
+    if (kind === 'invention') {
+      const src = civDb.prepare('SELECT * FROM civ_inventions WHERE invention_uid = ?').get(sourceUid) as
+        | Record<string, unknown>
+        | undefined;
+      if (!src) return res.status(404).json({ ok: false, error: 'Civilization invention blueprint not found.' });
+      const title = cap(src.title, 180);
+      const dup = infDb.prepare('SELECT inv_uid FROM inf_inventions WHERE LOWER(title) = LOWER(?) LIMIT 1').get(title) as
+        | { inv_uid: string }
+        | undefined;
+      if (dup) {
+        return res.status(409).json({ ok: false, error: `"${title}" is already linked inside FINDIT ∞ (${dup.inv_uid}).` });
+      }
+      const invUid = uid('iinv');
+      infDb
+        .prepare(
+          `INSERT INTO inf_inventions (
+            inv_uid, title, domain, problem_ref, technical_spec, prototype_plan, feasibility_notes, comparable_ip_notes, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'civilization_bridged', ?)`,
+        )
+        .run(
+          invUid,
+          title,
+          cap(src.category, 80) || 'Engineering',
+          sourceUid,
+          cap(src.technical_spec, 1200),
+          cap(src.prototype_plan, 600) || 'Imported from FINDIT CIVILIZATION Invention Lab.',
+          cap(src.hypothesis, 400),
+          cap(src.ip_conflict_note, 400),
+          now,
+        );
+      civDb
+        .prepare(
+          `INSERT INTO civ_activity_history (hist_uid, actor, action_type, summary, created_at) VALUES (?, ?, 'bridged_to_infinity', ?, ?)`,
+        )
+        .run(uid('chist'), actor, `Transferred invention "${title}" (${sourceUid}) to FINDIT ∞ Invention Engine (${invUid}).`, now);
+      recordInfAudit(actor, 'PWR_03', 'bridge_civ_invention', `Imported Civilization invention "${title}" as ${invUid}.`);
+      syncLivingGlobalEconomicMap('Civilization -> Infinity Bridge');
+      return res.status(201).json({ ok: true, inv_uid: invUid });
+    }
+
+    const rsrc = civDb.prepare('SELECT * FROM civ_research_studies WHERE research_uid = ?').get(sourceUid) as
+      | Record<string, unknown>
+      | undefined;
+    if (!rsrc) return res.status(404).json({ ok: false, error: 'Civilization research study not found.' });
+    const title = cap(rsrc.question, 180);
+    const dup = infDb.prepare('SELECT disc_uid FROM inf_discoveries WHERE LOWER(title) = LOWER(?) LIMIT 1').get(title) as
+      | { disc_uid: string }
+      | undefined;
+    if (dup) {
+      return res.status(409).json({ ok: false, error: `Research insight already mapped inside FINDIT ∞ (${dup.disc_uid}).` });
+    }
+    const discUid = uid('idisc');
+    infDb
+      .prepare(
+        `INSERT INTO inf_discoveries (
+          disc_uid, title, gap_type, sector, evidence_summary, source_ref,
+          demand_score, feasibility_score, risk_score, economic_potential_usd, verification_status, created_at
+        ) VALUES (?, ?, 'Scientific Research Transfer', ?, ?, ?, 80, 75, 25, 0, 'evidence_backed', ?)`,
+      )
+      .run(
+        discUid,
+        title,
+        cap(rsrc.discipline, 80) || 'Engineering',
+        cap(rsrc.structured_findings, 600),
+        `FINDIT CIVILIZATION:${sourceUid} (${cap(rsrc.qualified_sources, 80)})`,
+        now,
+      );
+    civDb
+      .prepare(
+        `INSERT INTO civ_activity_history (hist_uid, actor, action_type, summary, created_at) VALUES (?, ?, 'bridged_to_infinity', ?, ?)`,
+      )
+      .run(uid('chist'), actor, `Transferred research study "${title.slice(0, 90)}" (${sourceUid}) to FINDIT ∞ Discovery (${discUid}).`, now);
+    recordInfAudit(actor, 'PWR_02', 'bridge_civ_research', `Imported Civilization research "${title.slice(0, 100)}" as ${discUid}.`);
+    syncLivingGlobalEconomicMap('Civilization -> Infinity Bridge');
+    return res.status(201).json({ ok: true, disc_uid: discUid });
+  });
+
+  // Cross-Ecosystem Bridge 2: Submit FINDIT ∞ or CIVILIZATION Proposal into FINDIT EMPIRE Venture Studio (Requires Human Approval!)
+  app.post('/api/infinity/admin/bridge/to-empire', ...adminOnly, (req, res) => {
+    const platform = cap(req.body?.source_platform, 40);
+    const sourceUid = cap(req.body?.uid, 80);
+    if (!['infinity_discovery', 'infinity_invention', 'civilization_invention'].includes(platform) || !sourceUid) {
+      return res.status(400).json({ ok: false, error: 'Valid source_platform and uid are required.' });
+    }
+
+    const existing = empireDb
+      .prepare('SELECT intake_uid, status FROM emp_intake_2070 WHERE source_opp_uid = ? LIMIT 1')
+      .get(sourceUid) as { intake_uid: string; status: string } | undefined;
+    if (existing) {
+      return res.status(409).json({
+        ok: false,
+        error: `Proposal ${sourceUid} is already submitted to FINDIT EMPIRE (${existing.intake_uid} · ${existing.status}).`,
+      });
+    }
+
+    let title = '';
+    let sector = 'Technology & Venture';
+    let evidence = '';
+    let demandScore = 78;
+    let proposalSummary = '';
+
+    if (platform === 'infinity_discovery') {
+      const row = infDb.prepare('SELECT * FROM inf_discoveries WHERE disc_uid = ?').get(sourceUid) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ ok: false, error: 'FINDIT ∞ discovery not found.' });
+      title = cap(row.title, 180);
+      sector = cap(row.sector, 80) || 'Global Trade';
+      evidence = cap(row.evidence_summary, 380);
+      demandScore = Math.round(num(row.demand_score, 78));
+      proposalSummary = `Origin: FINDIT ∞ Discovery (${sourceUid}). Gap Type: ${String(row.gap_type)}. Evidence: ${evidence}`;
+    } else if (platform === 'infinity_invention') {
+      const row = infDb.prepare('SELECT * FROM inf_inventions WHERE inv_uid = ?').get(sourceUid) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ ok: false, error: 'FINDIT ∞ invention not found.' });
+      title = cap(row.title, 180);
+      sector = cap(row.domain, 80) || 'Engineering';
+      evidence = cap(row.technical_spec, 380);
+      proposalSummary = `Origin: FINDIT ∞ Invention Engine (${sourceUid}). Prototype Plan: ${cap(row.prototype_plan, 180)}. Spec: ${evidence}`;
+    } else {
+      const row = civDb.prepare('SELECT * FROM civ_inventions WHERE invention_uid = ?').get(sourceUid) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ ok: false, error: 'FINDIT CIVILIZATION invention not found.' });
+      title = cap(row.title, 180);
+      sector = cap(row.category, 80) || 'Engineering';
+      evidence = cap(row.hypothesis, 380);
+      proposalSummary = `Origin: FINDIT CIVILIZATION Invention Lab (${sourceUid}). Hypothesis: ${evidence}. IP Audit: ${cap(row.ip_conflict_note, 160)}`;
+    }
+
+    const intakeUid = uid('eint');
+    const approvalUid = uid('eapr');
+    const now = new Date().toISOString();
+    const actor = String((req as unknown as { user?: { email?: string } }).user?.email || 'Admin');
+    const launchPlan = [
+      { dept_code: 'DEPT_01', role: 'Venture Architect', title: `Validate commercial model for ${title}`, instructions: proposalSummary.slice(0, 260) },
+      { dept_code: 'DEPT_06', role: 'Product Lead', title: `Confirm unit build specs & prior-art clearance`, instructions: 'Verify physical/digital deliverable standards before launch.' },
+      { dept_code: 'DEPT_07', role: 'Investment Analyst', title: `Confirm capital budget & buyer validation`, instructions: 'Require real buyer demand before manufacturing spend.' },
+    ];
+
+    const tx = empireDb.transaction(() => {
+      empireDb
+        .prepare(
+          `INSERT INTO emp_intake_2070 (
+            intake_uid, source_opp_uid, source_title, sector, demand_score, source_evidence,
+            estimated_capital_usd, projected_monthly_usd, expected_margin_pct, risk_rating,
+            business_proposal, launch_plan_json, evaluation_provider, approval_uid, status, submitted_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 20, 'medium', ?, ?, ?, ?, 'awaiting_approval', ?, ?)`,
+        )
+        .run(intakeUid, sourceUid, title, sector, demandScore, evidence, proposalSummary, JSON.stringify(launchPlan), platform, approvalUid, now, now);
+
+      empireDb
+        .prepare(
+          `INSERT INTO emp_approvals (
+            approval_uid, approval_type, intake_uid, title, details, capital_or_commit_usd,
+            requested_by_dept, status, created_at
+          ) VALUES (?, 'venture_launch', ?, ?, ?, 0, 'DEPT_01', 'pending', ?)`,
+        )
+        .run(approvalUid, intakeUid, `Launch Venture (${platform}): ${title.slice(0, 110)}`, proposalSummary.slice(0, 480), now);
+
+      empireDb
+        .prepare(
+          `INSERT INTO emp_history_records (hist_uid, venture_uid, actor, event_type, summary, created_at)
+           VALUES (?, '', ?, 'cross_child_intake', ?, ?)`,
+        )
+        .run(uid('ehis'), `${platform} Bridge`, `Received venture proposal "${title.slice(0, 100)}" (${intakeUid}); queued approval ${approvalUid}.`, now);
+    });
+    tx();
+
+    recordInfAudit(actor, 'PWR_04', 'bridged_to_empire', `Submitted ${platform} record "${title.slice(0, 80)}" to FINDIT EMPIRE (${intakeUid}).`);
+    if (platform === 'civilization_invention') {
+      civDb
+        .prepare(`INSERT INTO civ_activity_history (hist_uid, actor, action_type, summary, created_at) VALUES (?, ?, 'bridged_to_empire', ?, ?)`)
+        .run(uid('chist'), actor, `Proposed invention "${title.slice(0, 80)}" to FINDIT EMPIRE Venture Studio (${intakeUid}).`, now);
+    }
+
+    res.status(201).json({ ok: true, intake_uid: intakeUid, approval_uid: approvalUid, status: 'awaiting_approval' });
   });
 }
 

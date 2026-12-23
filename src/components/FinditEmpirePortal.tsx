@@ -32,6 +32,7 @@ export interface FinditEmpirePortalProps {
   authToken?: string | null;
   onBackToParent: () => void;
   onOpenFindit2070: () => void;
+  onOpenInfinity?: () => void;
   onOpenAuth?: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -49,6 +50,7 @@ interface EmpireOverviewPayload {
   ok: boolean;
   platformName: string;
   subtitle: string;
+  globalAutomationsStopped?: boolean;
   architectureHierarchy: { parent: string; child1: string; child2: string };
   exchangeRateEtbPerUsd: number;
   kpis: {
@@ -106,6 +108,7 @@ export function FinditEmpirePortal({
   authToken,
   onBackToParent,
   onOpenFindit2070,
+  onOpenInfinity,
   onOpenAuth,
   onNotify,
 }: FinditEmpirePortalProps) {
@@ -270,21 +273,37 @@ export function FinditEmpirePortal({
               <button
                 type="button"
                 onClick={onOpenFindit2070}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-400/30 bg-sky-950/25 hover:bg-sky-900/35 text-xs font-medium text-sky-300"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-400/30 bg-sky-950/25 hover:bg-sky-900/35 text-xs font-medium text-sky-300 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Open FINDIT 2070 (Child 1)
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
+              {onOpenInfinity && (
+                <button
+                  type="button"
+                  onClick={onOpenInfinity}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-400/30 bg-teal-950/25 hover:bg-teal-900/35 text-xs font-medium text-teal-300 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Open FINDIT ∞ (Child 3)
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void loadData()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-200"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Refresh
               </button>
             </div>
           </div>
+
+          {data.globalAutomationsStopped && (
+            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200">
+              Global STOP ALL AUTOMATIONS is active in FINDIT ∞. Background venture loops are paused while human approvals remain available.
+            </div>
+          )}
 
           {/* Real Operational KPI Bar */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5 pt-5 border-t border-white/10 tabular-nums">

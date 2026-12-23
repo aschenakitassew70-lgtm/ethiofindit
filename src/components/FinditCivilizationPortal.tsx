@@ -24,6 +24,7 @@ export interface FinditCivilizationPortalProps {
   authToken?: string | null;
   onBackToParent: () => void;
   onOpenInfinity?: () => void;
+  onOpenEmpire?: () => void;
   onOpenAuth?: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -75,6 +76,7 @@ export function FinditCivilizationPortal({
   authToken,
   onBackToParent,
   onOpenInfinity,
+  onOpenEmpire,
   onOpenAuth,
   onNotify,
 }: FinditCivilizationPortalProps) {
@@ -252,6 +254,15 @@ export function FinditCivilizationPortal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {onOpenEmpire && (
+              <button
+                type="button"
+                onClick={onOpenEmpire}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-amber-400/40 text-amber-300 hover:bg-amber-400/10 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Open FINDIT EMPIRE
+              </button>
+            )}
             {onOpenInfinity && (
               <button
                 type="button"
@@ -588,6 +599,26 @@ export function FinditCivilizationPortal({
                         <p>Qualified Sources: {String(r.qualified_sources)}</p>
                         <p>Recommendations: {String(r.recommendations)}</p>
                       </div>
+                      {isAdmin && (
+                        <div className="pt-2 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busyKey === `br_res_${String(r.research_uid)}`}
+                            onClick={() =>
+                              void callAdmin(
+                                `br_res_${String(r.research_uid)}`,
+                                '/api/infinity/admin/bridge/civilization-to-infinity',
+                                'POST',
+                                { kind: 'research', uid: String(r.research_uid) },
+                                'Research insight transferred to FINDIT ∞ Discovery & Economic Map.',
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-sky-400/40 text-sky-300 hover:bg-sky-400/10 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                          >
+                            Send to FINDIT ∞
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -666,6 +697,42 @@ export function FinditCivilizationPortal({
                       <div className="text-xs text-amber-300/90 pt-2 border-t border-white/10">
                         IP &amp; Prior-Art Audit: {String(inv.ip_conflict_note)}
                       </div>
+                      {isAdmin && (
+                        <div className="pt-2 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busyKey === `br_inv_inf_${String(inv.invention_uid)}`}
+                            onClick={() =>
+                              void callAdmin(
+                                `br_inv_inf_${String(inv.invention_uid)}`,
+                                '/api/infinity/admin/bridge/civilization-to-infinity',
+                                'POST',
+                                { kind: 'invention', uid: String(inv.invention_uid) },
+                                'Invention blueprint linked to FINDIT ∞ & Economic Map.',
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-sky-400/40 text-sky-300 hover:bg-sky-400/10 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                          >
+                            Send to FINDIT ∞
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `br_inv_emp_${String(inv.invention_uid)}`}
+                            onClick={() =>
+                              void callAdmin(
+                                `br_inv_emp_${String(inv.invention_uid)}`,
+                                '/api/infinity/admin/bridge/to-empire',
+                                'POST',
+                                { source_platform: 'civilization_invention', uid: String(inv.invention_uid) },
+                                'Invention submitted to FINDIT EMPIRE Venture Studio (awaiting human approval).',
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-400/40 text-amber-300 hover:bg-amber-400/10 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                          >
+                            Propose in EMPIRE
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
