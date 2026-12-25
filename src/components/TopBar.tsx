@@ -348,24 +348,28 @@ export function TopBar({
       onClick: () => onTabChange('findit-venture-foundry'),
       title: 'FINDIT VENTURE FOUNDRY — Commercial Ventures (Child No. 5)',
     },
-    {
-      id: 'property',
-      label: 'PROPERTY & ASSETS',
-      icon: PropertyGuardianIcon,
-      accent: 'champagne',
-      active: activeTab === 'property',
-      onClick: () => onTabChange('property'),
-      title: 'PROPERTY & ASSETS — FINDIT PERSONAL WEALTH & ASSET EMPIRE (Child No. 6)',
-    },
-    {
-      id: 'wealth-ecosystem',
-      label: 'WEALTH 8–∞',
-      icon: Activity,
-      accent: 'turquoise',
-      active: activeTab === 'wealth-ecosystem',
-      onClick: () => onTabChange('wealth-ecosystem'),
-      title: "Owner's Command Center, Continuous Wealth Cycle & Children 8 to Infinity",
-    },
+    ...(isOwner || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com'
+      ? [
+          {
+            id: 'property',
+            label: 'PROPERTY & ASSETS',
+            icon: PropertyGuardianIcon,
+            accent: 'champagne' as const,
+            active: activeTab === 'property',
+            onClick: () => onTabChange('property'),
+            title: 'PROPERTY & ASSETS — Owner-Only Personal Wealth & Asset Empire (Child No. 6)',
+          },
+          {
+            id: 'wealth-ecosystem',
+            label: 'WEALTH 8–∞',
+            icon: Activity,
+            accent: 'turquoise' as const,
+            active: activeTab === 'wealth-ecosystem',
+            onClick: () => onTabChange('wealth-ecosystem'),
+            title: "Owner's Command Center, Continuous Wealth Cycle & Children 8 to Infinity",
+          },
+        ]
+      : []),
     {
       id: 'ai-corporation',
       label: isAm ? 'AI ኮርፖሬሽን' : 'AI Corporation',

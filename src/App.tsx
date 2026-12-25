@@ -132,7 +132,7 @@ import {
 } from './lib/analytics';
 import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
 import { auth, testConnection } from './lib/firebase';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { getSupabaseConfigError, isSupabaseConfigured, supabase } from './lib/supabase';
 import { applyDynamicSeo } from './lib/seo';
 import { isStaticApiOffline, safeFetchJson } from './lib/safeFetch';
 import { FINDIT_DEPARTMENTS } from './lib/catalogSchema';
@@ -730,6 +730,7 @@ export default function App() {
   const [fastRegisterOpen, setFastRegisterOpen] = useState(false);
   const [paidUpgradeOpen, setPaidUpgradeOpen] = useState(false);
   const [sponsorModalOpen, setSponsorModalOpen] = useState(false);
+  const [supabaseBannerDismissed, setSupabaseBannerDismissed] = useState(false);
   const [activeGuide, setActiveGuide] = useState<{
     title: string;
     title_am?: string;
@@ -1969,6 +1970,26 @@ export default function App() {
         uiMode={interfacePrefs.mode}
       />
 
+      {!isSupabaseConfigured && !supabaseBannerDismissed && (
+        <div
+          role="status"
+          className="w-full border-b border-amber-400/40 bg-amber-50 dark:bg-amber-950/60 px-4 py-2 text-xs text-amber-900 dark:text-amber-100"
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <span className="truncate sm:whitespace-normal">
+              {getSupabaseConfigError()} Preview mode remains active with curated catalog &amp; cloud Firestore modules.
+            </span>
+            <button
+              type="button"
+              onClick={() => setSupabaseBannerDismissed(true)}
+              className="shrink-0 rounded border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-200/50 dark:hover:bg-amber-900/50 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1">
         {opportunitySlug ? (
           <ShareableOpportunityPage
@@ -2069,6 +2090,8 @@ export default function App() {
               handleTabNavigate('paid-tasks');
             }}
             onOpenSmartSolutions={() => handleTabNavigate('smart-solutions')}
+            onOpenProperty={() => handleTabNavigate('property')}
+            onOpenWealthEcosystem={() => handleTabNavigate('wealth-ecosystem')}
           />
         )}
 

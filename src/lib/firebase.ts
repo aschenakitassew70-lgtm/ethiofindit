@@ -1,5 +1,11 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -11,6 +17,24 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 export const auth: Auth = getAuth(app);
+
+export const OWNER_ADMIN_EMAIL = 'aschenakitassew69@gmail.com';
+
+export function isFirebaseVerifiedOwner(fbUser: User | null | undefined = auth.currentUser): boolean {
+  return Boolean(
+    fbUser &&
+      fbUser.emailVerified &&
+      fbUser.email &&
+      fbUser.email.toLowerCase() === OWNER_ADMIN_EMAIL,
+  );
+}
+
+export async function signInOwnerWithGooglePopup(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  return cred.user;
+}
 
 export const db: Firestore =
   firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'

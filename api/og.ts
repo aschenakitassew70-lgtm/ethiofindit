@@ -42,7 +42,8 @@ export default async function handler(req: Request): Promise<Response> {
           Authorization: `Bearer ${supabaseKey}`,
         },
       });
-      if (res.ok) {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && (ct.includes('application/json') || ct.includes('+json'))) {
         const rows = (await res.json()) as Array<{
           title?: string;
           description?: string;

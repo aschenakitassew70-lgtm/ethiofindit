@@ -81,6 +81,7 @@ import {
   MarketDemandRadarTicker,
 } from './AutonomousCommerceModules';
 import { SmartSolutionsWidget } from './desire/SmartSolutionsWidget';
+import { PropertyGuardianIcon } from './PropertyGuardianIcon';
 
 interface CatalogSectionProps {
   products: Product[];
@@ -148,6 +149,8 @@ interface CatalogSectionProps {
   onOpenMoneyEngine?: (initialTab?: 'mission' | 'revenue') => void;
   onOpenPaidTasks?: (initialTab?: 'platforms' | 'tasks' | 'upload' | 'admin') => void;
   onOpenSmartSolutions?: () => void;
+  onOpenProperty?: () => void;
+  onOpenWealthEcosystem?: () => void;
   catalogVersion?: number;
 }
 
@@ -232,6 +235,8 @@ export function CatalogSection({
   onOpenMoneyEngine,
   onOpenPaidTasks,
   onOpenSmartSolutions,
+  onOpenProperty,
+  onOpenWealthEcosystem,
   catalogVersion = 0,
 }: CatalogSectionProps) {
   const t = COPY[language];
@@ -547,6 +552,27 @@ export function CatalogSection({
                 <span>{isAm ? 'Smart Solutions ክፈት' : 'Open Smart Solutions'}</span>
               </button>
             )}
+            {(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com') &&
+              onOpenProperty && (
+                <button
+                  type="button"
+                  onClick={onOpenProperty}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#C5A059] text-[#0B100D] text-[11px] font-semibold hover:bg-[#D4B06A] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <PropertyGuardianIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>PROPERTY</span>
+                </button>
+              )}
+            {(user?.role === 'admin' || user?.email?.toLowerCase() === 'aschenakitassew69@gmail.com') &&
+              onOpenWealthEcosystem && (
+                <button
+                  type="button"
+                  onClick={onOpenWealthEcosystem}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#C5A059]/60 text-[11px] font-medium text-[#DFC48C] hover:bg-[#C5A059]/15 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>WEALTH 8–∞</span>
+                </button>
+              )}
             {onOpenAiAutopilot && (
               <button
                 type="button"

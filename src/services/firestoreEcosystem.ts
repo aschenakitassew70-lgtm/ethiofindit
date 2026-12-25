@@ -8,7 +8,14 @@ import {
   query,
   setDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirebaseVerifiedOwner,
+  OperationType,
+} from '../lib/firebase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { appendWealthAuditLog } from './firestorePropertyEmpire';
 
 export type EcosystemDomain =
@@ -24,7 +31,9 @@ export type EcosystemDomain =
   | 'risk_alert'
   | 'custom_child'
   | 'owner_task'
-  | 'approval_request';
+  | 'approval_request'
+  | 'shared_task'
+  | 'job_run';
 
 export interface EcosystemRecord {
   record_uid: string;
@@ -127,6 +136,9 @@ function prune<T extends object>(obj: T): T {
 }
 
 export async function loadEcosystemRecords(): Promise<EcosystemRecord[]> {
+  if (!isFirebaseVerifiedOwner(auth.currentUser)) {
+    return [];
+  }
   try {
     const snap = await getDocs(
       query(collection(db, 'ecosystem_records'), orderBy('updated_at', 'desc'), limit(400)),
@@ -303,4 +315,140 @@ export function getNextCustomChildNumber(records: EcosystemRecord[]): number {
     if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
   }
   return maxNum + 1;
+}
+
+export interface SharedTaskSummary {
+  totalTasks: number;
+  pending: number;
+  inProgress: number;
+  completed: number;
+  failedJobs: number;
+  retryingJobs: number;
+  completedJobs: number;
+}
+
+export function computeSharedTaskSummary(records: EcosystemRecord[]): SharedTaskSummary {
+  const tasks = records.filter((r) => r.domain === 'shared_task');
+  const jobs = records.filter((r) => r.domain === 'job_run');
+  return {
+    totalTasks: tasks.length,
+    pending: tasks.filter((t) => t.status === 'pending' || t.status === 'queued').length,
+    inProgress: tasks.filter((t) => t.status === 'in_progress' || t.status === 'running').length,
+    completed: tasks.filter((t) => t.status === 'completed').length,
+    failedJobs: jobs.filter((j) => j.status === 'failed').length,
+    retryingJobs: jobs.filter((j) => j.status === 'retrying').length,
+    completedJobs: jobs.filter((j) => j.status === 'completed').length,
+  };
+}
+
+export interface VerifiedSupabaseRevenueSnapshot {
+  configured: boolean;
+  checkedAt: string;
+  releasedOrdersCount: number;
+  pendingOrdersCount: number;
+  verifiedReleasedEtb: number;
+  pendingEscrowEtb: number;
+  sourceTable: string;
+  note: string;
+  orderRefs: Array<{ ref: string; amountEtb: number; status: string }>;
+}
+
+/**
+ * Queries real Supabase escrow/order records (`released` only) without fabricating revenue.
+ * Never counts pending, disputed, or unpaid orders as available acquisition funds.
+ */
+export async function syncVerifiedSupabaseRevenueSummary(): Promise<VerifiedSupabaseRevenueSnapshot> {
+  const checkedAt = new Date().toISOString();
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      configured: false,
+      checkedAt,
+      releasedOrdersCount: 0,
+      pendingOrdersCount: 0,
+      verifiedReleasedEtb: 0,
+      pendingEscrowEtb: 0,
+      sourceTable: 'guest_orders / escrow_transactions',
+      note: 'Supabase env vars (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) are not configured in this environment. No revenue was assumed or fabricated.',
+      orderRefs: [],
+    };
+  }
+
+  try {
+    const res = await supabase
+      .from('guest_orders')
+      .select('order_number, total_etb, escrow_status, payment_ref')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (res.error) {
+      return {
+        configured: true,
+        checkedAt,
+        releasedOrdersCount: 0,
+        pendingOrdersCount: 0,
+        verifiedReleasedEtb: 0,
+        pendingEscrowEtb: 0,
+        sourceTable: 'guest_orders',
+        note: `Supabase query blocked or table missing: ${res.error.message}. Apply Supabase schema before syncing live orders.`,
+        orderRefs: [],
+      };
+    }
+
+    const rows = (res.data || []) as Array<{
+      order_number?: string;
+      total_etb?: number;
+      escrow_status?: string;
+      payment_ref?: string;
+    }>;
+
+    let releasedOrdersCount = 0;
+    let pendingOrdersCount = 0;
+    let verifiedReleasedEtb = 0;
+    let pendingEscrowEtb = 0;
+    const orderRefs: Array<{ ref: string; amountEtb: number; status: string }> = [];
+
+    for (const row of rows) {
+      const amount = Number(row.total_etb || 0);
+      const st = String(row.escrow_status || 'pending_payment').toLowerCase();
+      if (st === 'released') {
+        releasedOrdersCount += 1;
+        verifiedReleasedEtb += amount;
+        orderRefs.push({
+          ref: row.payment_ref || row.order_number || 'verified-order',
+          amountEtb: amount,
+          status: st,
+        });
+      } else if (st === 'pending_payment' || st === 'funds_held' || st === 'in_delivery') {
+        pendingOrdersCount += 1;
+        pendingEscrowEtb += amount;
+      }
+    }
+
+    return {
+      configured: true,
+      checkedAt,
+      releasedOrdersCount,
+      pendingOrdersCount,
+      verifiedReleasedEtb,
+      pendingEscrowEtb,
+      sourceTable: 'guest_orders',
+      note:
+        releasedOrdersCount > 0
+          ? `Found ${releasedOrdersCount} released escrow order(s). Pending/in-delivery orders (${pendingOrdersCount}) are strictly excluded from available cash.`
+          : 'Connected to Supabase. Zero released escrow orders found yet — starting acquisition fund remains $0 until verified payments clear.',
+      orderRefs: orderRefs.slice(0, 20),
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      checkedAt,
+      releasedOrdersCount: 0,
+      pendingOrdersCount: 0,
+      verifiedReleasedEtb: 0,
+      pendingEscrowEtb: 0,
+      sourceTable: 'guest_orders',
+      note: err instanceof Error ? err.message : 'Unable to reach Supabase verified orders.',
+      orderRefs: [],
+    };
+  }
 }

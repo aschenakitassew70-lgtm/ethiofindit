@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+server.js
+firebase-debug.log*
+

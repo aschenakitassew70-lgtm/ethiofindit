@@ -45,7 +45,8 @@ export type WealthSectionId =
   | 'ai_asset_guardian'
   | 'zero_cap_phase1'
   | 'acquisition_fund'
-  | 'global_property_map';
+  | 'global_property_map'
+  | 'activation_ops';
 
 export interface WealthSectionMeta {
   id: WealthSectionId;
@@ -119,7 +120,16 @@ export const WEALTH_SECTIONS: WealthSectionMeta[] = [
     shortLabel: 'Map & Daily A–K',
     group: 'portfolio',
     icon: Map,
-    subtitle: 'Verified-coordinates global property map and 11-metric Daily Results A–K report (target: 1+ verified opp/day).',
+    subtitle: 'Global portfolio overview & daily A–K reporting checklist.',
+  },
+  {
+    id: 'activation_ops',
+    num: 'SYS',
+    label: 'Activation, Tasks & Tests',
+    shortLabel: 'Tasks & Audit',
+    group: 'portfolio',
+    icon: Activity,
+    subtitle: 'Real diagnostics, shared Child 6/8–∞ task queue, scheduled ticks, Supabase revenue sync & [TEST] verifier.',
   },
   {
     id: 'land_development',

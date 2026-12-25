@@ -10,7 +10,13 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirebaseVerifiedOwner,
+  OperationType,
+} from '../lib/firebase';
 
 export const PORTFOLIO_OWNER_LEGAL_NAME = 'ASCHENAKI TASSEW ANDARGE';
 
@@ -121,6 +127,9 @@ export interface WealthEmpireAsset {
   estimated_net_equity_usd?: number;
   expected_annual_return_pct?: number;
   verification_history?: string;
+  document_folder?: string;
+  verification_status?: WealthDocVerificationStatus;
+  is_test_record?: boolean;
   next_action?: string;
   owner_authorized?: boolean;
   owner_authorized_at?: string;
@@ -297,6 +306,17 @@ export async function loadWealthEmpireSnapshot(): Promise<WealthEmpireSnapshot> 
     updated_at: now,
   };
 
+  if (!isFirebaseVerifiedOwner(auth.currentUser)) {
+    return {
+      meta: defaultMeta,
+      assets: [],
+      opportunities: [],
+      incomeEntries: [],
+      documents: [],
+      auditLogs: [],
+    };
+  }
+
   try {
     const [metaSnap, assetsSnap, oppsSnap, incomeSnap, docsSnap, logsSnap] = await Promise.all([
       getDoc(metaRef),
@@ -441,20 +461,98 @@ export async function advanceWealthOpportunityStage(
   }
 }
 
+export function checkDuplicateOpportunity(
+  opportunities: WealthEmpireOpportunity[],
+  title: string,
+  sourceUrl?: string,
+): WealthEmpireOpportunity | null {
+  const normTitle = title.trim().toLowerCase();
+  const normUrl = (sourceUrl || '').trim().toLowerCase().replace(/\/+$/, '');
+  return (
+    opportunities.find((o) => {
+      const sameTitle = normTitle.length >= 4 && o.title.trim().toLowerCase() === normTitle;
+      const sameUrl =
+        normUrl.length >= 10 &&
+        (o.source_url || '').trim().toLowerCase().replace(/\/+$/, '') === normUrl;
+      return sameTitle || sameUrl;
+    }) || null
+  );
+}
+
+export interface RegisterAssetOptions {
+  fromOppUid?: string;
+  availableFundsUsd?: number;
+  existingAssets?: WealthEmpireAsset[];
+}
+
 /**
  * Mints the next permanent, sequential, non-reusable asset number (001, 002, 003, ...)
  * inside a Firestore transaction to prevent duplicate numbers across devices.
+ * Enforces owner authorization, duplicate-purchase blocking, and verified funds for paid acquisitions.
  */
 export async function registerPermanentAsset(
   input: Omit<WealthEmpireAsset, 'asset_uid' | 'seq_num' | 'asset_number' | 'updated_at'>,
-  fromOppUid?: string,
+  fromOppUidOrOptions?: string | RegisterAssetOptions,
 ): Promise<WealthEmpireAsset> {
+  if (!isFirebaseVerifiedOwner(auth.currentUser)) {
+    throw new Error('Verified owner Google sign-in is required to register a permanent asset.');
+  }
+  const opts: RegisterAssetOptions =
+    typeof fromOppUidOrOptions === 'string'
+      ? { fromOppUid: fromOppUidOrOptions }
+      : fromOppUidOrOptions || {};
+
+  const isFree = Boolean(input.is_free_acquisition) || Number(input.purchase_price || 0) <= 0;
+  if (!isFree && !input.owner_authorized) {
+    throw new Error('Paid acquisitions require explicit owner approval before registration.');
+  }
+  if (
+    !isFree &&
+    typeof opts.availableFundsUsd === 'number' &&
+    Number(input.purchase_price || 0) > opts.availableFundsUsd
+  ) {
+    throw new Error(
+      `Insufficient verified available funds ($${Math.round(opts.availableFundsUsd).toLocaleString('en-US')}) for purchase ($${Math.round(Number(input.purchase_price || 0)).toLocaleString('en-US')}). Start with zero-cost opportunities or add verified cleared revenue.`,
+    );
+  }
+  if (opts.existingAssets && opts.existingAssets.length > 0) {
+    const normName = input.asset_name.trim().toLowerCase();
+    const normRef = (input.registration_ref || '').trim().toLowerCase();
+    const duplicate = opts.existingAssets.find(
+      (a) =>
+        !a.is_disposed &&
+        ((normRef && (a.registration_ref || '').trim().toLowerCase() === normRef) ||
+          (normName.length >= 6 &&
+            a.asset_name.trim().toLowerCase() === normName &&
+            (a.city || '').trim().toLowerCase() === (input.city || '').trim().toLowerCase())),
+    );
+    if (duplicate) {
+      throw new Error(
+        `Duplicate purchase blocked: "${duplicate.asset_name}" is already registered as Asset #${duplicate.asset_number}.`,
+      );
+    }
+  }
+
+  const fromOppUid = opts.fromOppUid;
   const seqRef = doc(db, 'wealth_empire_meta', 'owner_profile');
   const assetUid = sanitizeId('asset');
   const now = new Date().toISOString();
 
   try {
     const created = await runTransaction(db, async (tx) => {
+      if (fromOppUid) {
+        const oppRef = doc(db, 'wealth_empire_opportunities', fromOppUid);
+        const oppSnap = await tx.get(oppRef);
+        if (oppSnap.exists()) {
+          const oppData = oppSnap.data() as WealthEmpireOpportunity;
+          if (oppData.promoted_asset_number) {
+            throw new Error(
+              `Duplicate acquisition blocked: this opportunity was already promoted to Asset #${oppData.promoted_asset_number}.`,
+            );
+          }
+        }
+      }
+
       const metaSnap = await tx.get(seqRef);
       const currentMeta = metaSnap.exists() ? (metaSnap.data() as WealthEmpireMeta) : null;
       const nextSeq = currentMeta?.next_seq_num && currentMeta.next_seq_num >= 1 ? currentMeta.next_seq_num : 1;
@@ -473,6 +571,9 @@ export async function registerPermanentAsset(
         asset_number: assetNumber,
         ethiopia_right_class: safeRightClass,
         legal_owner: input.legal_owner.trim() || PORTFOLIO_OWNER_LEGAL_NAME,
+        document_folder: input.document_folder?.trim() || `FINDIT-VAULT/ASSET-${assetNumber}`,
+        verification_status: input.verification_status || 'pending_verification',
+        is_free_acquisition: isFree,
         updated_at: now,
       });
 

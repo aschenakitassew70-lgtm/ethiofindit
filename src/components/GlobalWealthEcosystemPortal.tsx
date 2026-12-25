@@ -16,7 +16,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { useCallback, useEffect, useState, type ComponentType } from 'react';
+import {
+  auth,
+  isFirebaseVerifiedOwner,
+  OWNER_ADMIN_EMAIL,
+  signInOwnerWithGooglePopup,
+} from '../lib/firebase';
 import {
   createEcosystemRecord,
   loadEcosystemRecords,
@@ -81,10 +88,24 @@ export function GlobalWealthEcosystemPortal({
   const [opportunities, setOpportunities] = useState<WealthEmpireOpportunity[]>([]);
   const [auditLogs, setAuditLogs] = useState<WealthEmpireAuditLog[]>([]);
 
+  const [fbAuthReady, setFbAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(auth.currentUser);
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFbUser(u);
+      setFbAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const hasVerifiedCloudOwner = fbAuthReady && isFirebaseVerifiedOwner(fbUser);
+
   const current = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
 
   const refresh = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!isAdmin || !hasVerifiedCloudOwner) return;
     setLoading(true);
     setLoadError(null);
     try {
@@ -101,11 +122,29 @@ export function GlobalWealthEcosystemPortal({
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, hasVerifiedCloudOwner]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const handleConnectGoogleCloud = async () => {
+    setGoogleSigningIn(true);
+    setLoadError(null);
+    try {
+      const signedIn = await signInOwnerWithGooglePopup();
+      if (isFirebaseVerifiedOwner(signedIn)) {
+        onNotify('Google Cloud Ecosystem connected.', 'success');
+      } else {
+        onNotify(`Signed in as ${signedIn.email || 'user'}. Use ${OWNER_ADMIN_EMAIL} to unlock private ecosystem records.`, 'info');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in canceled or blocked.';
+      onNotify(msg, 'error');
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  };
 
   const handleCreate = async (input: Omit<EcosystemRecord, 'record_uid' | 'created_at' | 'updated_at'>) => {
     setBusy(true);
@@ -249,6 +288,29 @@ export function GlobalWealthEcosystemPortal({
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh
             </button>
           </header>
+
+          {isAdmin && fbAuthReady && !hasVerifiedCloudOwner && (
+            <div className="rounded-xl border border-[#C5A059]/45 bg-[#0B1F17] text-[#F7F4EE] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs leading-relaxed">
+                <div className="font-semibold text-[#DFC48C] flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Connect Verified Google Account for Cloud Sync</span>
+                </div>
+                <p className="text-[#CFD8D3] mt-0.5">
+                  Private ecosystem and wealth records require a verified Firebase session ({OWNER_ADMIN_EMAIL}).
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={googleSigningIn}
+                onClick={() => void handleConnectGoogleCloud()}
+                className="inline-flex items-center justify-center gap-2 h-9 px-4 text-xs font-semibold rounded-lg bg-[#C5A059] text-[#0B100D] hover:bg-[#D4B06A] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{googleSigningIn ? 'Connecting...' : 'Sign In with Google'}</span>
+              </button>
+            </div>
+          )}
 
           {loadError && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs">

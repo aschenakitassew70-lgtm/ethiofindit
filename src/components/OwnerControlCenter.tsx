@@ -379,6 +379,8 @@ export function OwnerControlCenter({
               </div>
               <div className="grid grid-cols-1 gap-1.5">
                 {([
+                  ['property', 'PROPERTY & ASSETS — Child 6 Vault'],
+                  ['wealth-ecosystem', 'WEALTH 8–∞ — Ecosystem Command'],
                   ['ai-command', 'FINDIT AI Command Center'],
                   ['growth-command', 'Seller Acquisition & Growth'],
                   ['money-radar', 'Money Radar (Verified Cash & BI)'],

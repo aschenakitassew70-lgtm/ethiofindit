@@ -19,7 +19,7 @@ import {
   understandCustomerNeed,
   type EmotionKey,
 } from '../../lib/desireToRevenueEngine';
-import { auth } from '../../lib/firebase';
+import { auth, isFirebaseVerifiedOwner } from '../../lib/firebase';
 import {
   deleteD2RCustomerRecord,
   loadAllD2RCustomerRecordsAdmin,
@@ -111,7 +111,7 @@ export function DesireToRevenuePortal({
   const loadData = async () => {
     setLoading(true);
     try {
-      if (isOwner && auth.currentUser) {
+      if (isOwner && isFirebaseVerifiedOwner(auth.currentUser)) {
         const [ev, ow, cr] = await Promise.all([
           loadD2REventsAdmin(),
           loadD2ROwnerRecords(),

@@ -186,7 +186,7 @@ export function FinditCashflowFirstPortal({
     if (!isAdmin) return toast('Sign in as founder/admin to save progress.');
     const exists = day.completed_items.includes(itemKey);
     const next = exists ? day.completed_items.filter((k) => k !== itemKey) : [...day.completed_items, itemKey];
-    const r = await fetch(`/api/cashflow-first/admin/seven-day-plan/${day.day_number}`, {
+    const r = await safeFetchJson(`/api/cashflow-first/admin/seven-day-plan/${day.day_number}`, {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ completed_items: next, daily_note: day.daily_note }),
@@ -194,12 +194,12 @@ export function FinditCashflowFirstPortal({
     if (r.ok) {
       void load();
     } else {
-      toast('Could not update day checklist.');
+      toast(r.isMissingEndpoint ? 'Cloud sync mutation coming soon (Beta).' : 'Could not update day checklist.');
     }
   };
 
   const toggleSkillReady = async (skillUid: string, nextReady: boolean) => {
-    const r = await fetch(`/api/cashflow-first/admin/skills/${encodeURIComponent(skillUid)}`, {
+    const r = await safeFetchJson(`/api/cashflow-first/admin/skills/${encodeURIComponent(skillUid)}`, {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ portfolio_ready: nextReady }),
@@ -208,25 +208,27 @@ export function FinditCashflowFirstPortal({
       toast(nextReady ? 'Portfolio marked ready.' : 'Portfolio marked pending.');
       void load();
     } else {
-      toast('Admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud sync mutation coming soon (Beta).' : 'Admin sign-in required.');
     }
   };
 
   const handleCreateOpp = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/opportunities', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...oppForm,
-        capital_required_etb: Number(oppForm.capital_required_etb) || 0,
-        projected_profit_etb: Number(oppForm.projected_profit_etb) || 0,
-        time_to_payment_days: Number(oppForm.time_to_payment_days) || 7,
-      }),
-    });
-    const d = await r.json();
-    if (r.ok && d?.ok) {
-      toast(`Added to pipeline (Priority Score: ${d.priority_score}/100).`);
+    const r = await safeFetchJson<{ ok?: boolean; priority_score?: number; error?: string }>(
+      '/api/cashflow-first/admin/opportunities',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...oppForm,
+          capital_required_etb: Number(oppForm.capital_required_etb) || 0,
+          projected_profit_etb: Number(oppForm.projected_profit_etb) || 0,
+          time_to_payment_days: Number(oppForm.time_to_payment_days) || 7,
+        }),
+      },
+    );
+    if (r.ok && r.data?.ok) {
+      toast(`Added to pipeline (Priority Score: ${r.data.priority_score ?? 0}/100).`);
       setOppForm({
         title: '',
         track: 'personal_skill',
@@ -240,71 +242,77 @@ export function FinditCashflowFirstPortal({
       });
       void load();
     } else {
-      toast(d?.error || 'Founder/admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud pipeline mutations coming soon (Beta).' : r.error || 'Founder/admin sign-in required.');
     }
   };
 
   const handleAdvanceStage = async (oppUid: string, stage: string) => {
     const proof = payProof[oppUid] || { ref: '', amt: '' };
-    const r = await fetch(`/api/cashflow-first/admin/opportunities/${encodeURIComponent(oppUid)}/stage`, {
-      method: 'PATCH',
-      headers,
-      body: JSON.stringify({
-        stage,
-        payment_reference: proof.ref,
-        actual_collected_etb: Number(proof.amt) || 0,
-      }),
-    });
-    const d = await r.json();
-    if (r.ok && d?.ok) {
+    const r = await safeFetchJson<{ ok?: boolean; error?: string }>(
+      `/api/cashflow-first/admin/opportunities/${encodeURIComponent(oppUid)}/stage`,
+      {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          stage,
+          payment_reference: proof.ref,
+          actual_collected_etb: Number(proof.amt) || 0,
+        }),
+      },
+    );
+    if (r.ok && r.data?.ok) {
       toast(`Opportunity moved to ${stageLabel(stage)}.`);
       void load();
     } else {
-      toast(d?.error || 'Update blocked.');
+      toast(r.isMissingEndpoint ? 'Cloud pipeline mutations coming soon (Beta).' : r.error || 'Update blocked.');
     }
   };
 
   const handleCreateQuote = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/quotations', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...quoteForm,
-        supplier_cost_etb: Number(quoteForm.supplier_cost_etb) || 0,
-        buyer_quote_etb: Number(quoteForm.buyer_quote_etb) || 0,
-        referral_commission_pct: Number(quoteForm.referral_commission_pct) || 5,
-      }),
-    });
-    const d = await r.json();
-    if (r.ok && d?.ok) {
-      toast(`Draft quotation saved (Est. fee: ${fmtEtb(d.estimated_commission_etb)}).`);
+    const r = await safeFetchJson<{ ok?: boolean; estimated_commission_etb?: number; error?: string }>(
+      '/api/cashflow-first/admin/quotations',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...quoteForm,
+          supplier_cost_etb: Number(quoteForm.supplier_cost_etb) || 0,
+          buyer_quote_etb: Number(quoteForm.buyer_quote_etb) || 0,
+          referral_commission_pct: Number(quoteForm.referral_commission_pct) || 5,
+        }),
+      },
+    );
+    if (r.ok && r.data?.ok) {
+      toast(`Draft quotation saved (Est. fee: ${fmtEtb(r.data.estimated_commission_etb)}).`);
       setQuoteForm((p) => ({ ...p, item_or_service: '', buyer_name: '', supplier_cost_etb: '', buyer_quote_etb: '' }));
       void load();
     } else {
-      toast(d?.error || 'Admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud quotation builder coming soon (Beta).' : r.error || 'Admin sign-in required.');
     }
   };
 
   const handleCreateValidation = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/validations', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...valForm,
-        supplier_quote_etb: Number(valForm.supplier_quote_etb) || 0,
-        expected_sell_etb: Number(valForm.expected_sell_etb) || 0,
-        landed_costs_etb: Number(valForm.landed_costs_etb) || 0,
-      }),
-    });
-    const d = await r.json();
-    if (r.ok && d?.ok) {
+    const r = await safeFetchJson<{ ok?: boolean; error?: string }>(
+      '/api/cashflow-first/admin/validations',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...valForm,
+          supplier_quote_etb: Number(valForm.supplier_quote_etb) || 0,
+          expected_sell_etb: Number(valForm.expected_sell_etb) || 0,
+          landed_costs_etb: Number(valForm.landed_costs_etb) || 0,
+        }),
+      },
+    );
+    if (r.ok && r.data?.ok) {
       toast('Pre-validation record created. Complete all 6 gates before buying stock.');
       setValForm({ product_name: '', supplier_name: '', supplier_quote_etb: '', expected_sell_etb: '', landed_costs_etb: '', notes: '' });
       void load();
     } else {
-      toast(d?.error || 'Admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud validation gates coming soon (Beta).' : r.error || 'Admin sign-in required.');
     }
   };
 
@@ -319,63 +327,75 @@ export function FinditCashflowFirstPortal({
       gate_customer_agreement: Boolean(val.gate_customer_agreement),
       [gateKey]: !val[gateKey],
     };
-    const r = await fetch(`/api/cashflow-first/admin/validations/${encodeURIComponent(String(val.val_uid))}`, {
+    const r = await safeFetchJson(`/api/cashflow-first/admin/validations/${encodeURIComponent(String(val.val_uid))}`, {
       method: 'PATCH',
       headers,
       body: JSON.stringify(payload),
     });
-    if (r.ok) void load();
+    if (r.ok) {
+      void load();
+    } else if (r.isMissingEndpoint) {
+      toast('Cloud validation gates coming soon (Beta).');
+    }
   };
 
   const handleCreateRecovery = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/recoveries', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(recForm),
-    });
-    const d = await r.json();
-    if (r.ok && d?.ok) {
+    const r = await safeFetchJson<{ ok?: boolean; error?: string }>(
+      '/api/cashflow-first/admin/recoveries',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(recForm),
+      },
+    );
+    if (r.ok && r.data?.ok) {
       toast('Follow-up recovery item & draft created.');
       setRecForm({ opp_title: '', contact_name: '', reason_type: 'no_response', lost_reason_detail: '' });
       void load();
     } else {
-      toast(d?.error || 'Admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud recovery tracking coming soon (Beta).' : r.error || 'Admin sign-in required.');
     }
   };
 
   const handleRecoveryStatus = async (recUid: string, status: string) => {
-    const r = await fetch(`/api/cashflow-first/admin/recoveries/${encodeURIComponent(recUid)}`, {
+    const r = await safeFetchJson(`/api/cashflow-first/admin/recoveries/${encodeURIComponent(recUid)}`, {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ status }),
     });
-    if (r.ok) void load();
+    if (r.ok) {
+      void load();
+    } else if (r.isMissingEndpoint) {
+      toast('Cloud recovery tracking coming soon (Beta).');
+    }
   };
 
   const handleLedgerSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/ledger', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...ledgerForm,
-        amount_etb: Number(ledgerForm.amount_etb) || 0,
-      }),
-    });
-    const d = await r.json();
-    if (r.ok && d?.ok) {
+    const r = await safeFetchJson<{ ok?: boolean; error?: string }>(
+      '/api/cashflow-first/admin/ledger',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...ledgerForm,
+          amount_etb: Number(ledgerForm.amount_etb) || 0,
+        }),
+      },
+    );
+    if (r.ok && r.data?.ok) {
       toast('Wealth ledger entry recorded.');
       setLedgerForm({ entry_type: 'expense', amount_etb: '', description: '', payment_reference: '' });
       void load();
     } else {
-      toast(d?.error || 'Entry rejected — check required payment proof.');
+      toast(r.isMissingEndpoint ? 'Cloud ledger sync coming soon (Beta).' : r.error || 'Entry rejected — check required payment proof.');
     }
   };
 
   const handleSaveTargets = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/targets', {
+    const r = await safeFetchJson('/api/cashflow-first/admin/targets', {
       method: 'PATCH',
       headers,
       body: JSON.stringify({
@@ -388,13 +408,13 @@ export function FinditCashflowFirstPortal({
       toast('Monthly financial targets updated.');
       void load();
     } else {
-      toast('Admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud target settings coming soon (Beta).' : 'Admin sign-in required.');
     }
   };
 
   const handleCreateApproval = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await fetch('/api/cashflow-first/admin/approvals', {
+    const r = await safeFetchJson('/api/cashflow-first/admin/approvals', {
       method: 'POST',
       headers,
       body: JSON.stringify({ ...approvalForm, amount_etb: Number(approvalForm.amount_etb) || 0 }),
@@ -404,12 +424,12 @@ export function FinditCashflowFirstPortal({
       setApprovalForm({ category: 'spending', title: '', summary: '', amount_etb: '' });
       void load();
     } else {
-      toast('Admin sign-in required.');
+      toast(r.isMissingEndpoint ? 'Cloud approval desk coming soon (Beta).' : 'Admin sign-in required.');
     }
   };
 
   const handleDecideApproval = async (uid: string, decision: 'approved' | 'rejected') => {
-    const r = await fetch(`/api/cashflow-first/admin/approvals/${encodeURIComponent(uid)}/decide`, {
+    const r = await safeFetchJson(`/api/cashflow-first/admin/approvals/${encodeURIComponent(uid)}/decide`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ decision }),
@@ -417,6 +437,8 @@ export function FinditCashflowFirstPortal({
     if (r.ok) {
       toast(`Decision recorded: ${decision}.`);
       void load();
+    } else if (r.isMissingEndpoint) {
+      toast('Cloud approval desk coming soon (Beta).');
     }
   };
 

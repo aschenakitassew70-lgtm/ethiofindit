@@ -7,8 +7,16 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  auth,
+  isFirebaseVerifiedOwner,
+  OWNER_ADMIN_EMAIL,
+  signInOwnerWithGooglePopup,
+} from '../lib/firebase';
+import {
+  computeAcquisitionFundSummary,
   createEcosystemRecord,
   loadEcosystemRecords,
   updateEcosystemRecord,
@@ -18,6 +26,7 @@ import {
   addWealthDocumentMeta,
   addWealthIncomeEntry,
   advanceWealthOpportunityStage,
+  checkDuplicateOpportunity,
   createWealthOpportunity,
   loadWealthEmpireSnapshot,
   PORTFOLIO_OWNER_LEGAL_NAME,
@@ -42,6 +51,7 @@ import {
   type WealthSectionId,
 } from './property/wealthEmpireConfig';
 import { Child6ExpansionPanels } from './property/Child6ExpansionPanels';
+import { PropertyActivationWorkbench } from './property/PropertyActivationWorkbench';
 import { WealthEmpireSections } from './property/WealthEmpireSections';
 
 interface FinditPropertyGuardianPortalProps {
@@ -85,13 +95,27 @@ export function FinditPropertyGuardianPortal({
   const [ecoRecords, setEcoRecords] = useState<EcosystemRecord[]>([]);
   const [selectedAsset, setSelectedAsset] = useState<WealthEmpireAsset | null>(null);
 
+  const [fbAuthReady, setFbAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(auth.currentUser);
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFbUser(u);
+      setFbAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const hasVerifiedCloudOwner = fbAuthReady && isFirebaseVerifiedOwner(fbUser);
+
   const activeMeta = useMemo(
     () => WEALTH_SECTIONS.find((s) => s.id === activeSection) || WEALTH_SECTIONS[0],
     [activeSection],
   );
 
   const refreshCloud = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!isAdmin || !hasVerifiedCloudOwner) return;
     setLoading(true);
     setLoadError(null);
     try {
@@ -112,11 +136,29 @@ export function FinditPropertyGuardianPortal({
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, hasVerifiedCloudOwner]);
 
   useEffect(() => {
     void refreshCloud();
   }, [refreshCloud]);
+
+  const handleConnectGoogleCloud = async () => {
+    setGoogleSigningIn(true);
+    setLoadError(null);
+    try {
+      const signedIn = await signInOwnerWithGooglePopup();
+      if (isFirebaseVerifiedOwner(signedIn)) {
+        onNotify('Google Cloud Vault connected.', 'success');
+      } else {
+        onNotify(`Signed in as ${signedIn.email || 'user'}. Use ${OWNER_ADMIN_EMAIL} to unlock private vault records.`, 'info');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in canceled or blocked.';
+      onNotify(msg, 'error');
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  };
 
   const handleExportCsv = () => {
     const headers = [
@@ -137,6 +179,8 @@ export function FinditPropertyGuardianPortal({
       'Net Equity USD',
       'Registration Ref',
       'Title Status',
+      'Document Folder',
+      'Verification Status',
     ];
     const rows = assets.map((a) => [
       a.asset_number,
@@ -156,6 +200,8 @@ export function FinditPropertyGuardianPortal({
       String(a.estimated_net_equity_usd ?? 0),
       a.registration_ref || '',
       a.title_status || '',
+      a.document_folder || `FINDIT-VAULT/ASSET-${a.asset_number}`,
+      a.verification_status || 'pending_verification',
     ]);
     const csv = [headers, ...rows]
       .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -173,6 +219,11 @@ export function FinditPropertyGuardianPortal({
   const handleCreateOpportunity = async (
     input: Omit<WealthEmpireOpportunity, 'opp_uid' | 'updated_at' | 'workflow_stage'>,
   ) => {
+    const dup = checkDuplicateOpportunity(opportunities, input.title, input.source_url);
+    if (dup) {
+      onNotify(`Duplicate opportunity blocked: "${dup.title}" is already in the pipeline.`, 'info');
+      return;
+    }
     setBusy(true);
     try {
       await createWealthOpportunity(input);
@@ -208,7 +259,12 @@ export function FinditPropertyGuardianPortal({
   ) => {
     setBusy(true);
     try {
-      const created = await registerPermanentAsset(input, fromOppUid);
+      const fundSummary = computeAcquisitionFundSummary(ecoRecords);
+      const created = await registerPermanentAsset(input, {
+        fromOppUid,
+        availableFundsUsd: fundSummary.availableBalance,
+        existingAssets: assets,
+      });
       onNotify(`Assigned permanent Asset ID #${created.asset_number}.`, 'success');
       await refreshCloud();
     } catch (err) {
@@ -475,13 +531,71 @@ export function FinditPropertyGuardianPortal({
             </div>
           </header>
 
+          {isAdmin && fbAuthReady && !hasVerifiedCloudOwner && (
+            <div className="rounded-xl border border-[#C5A059]/45 bg-[#0B1F17] text-[#F7F4EE] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs leading-relaxed">
+                <div className="font-semibold text-[#DFC48C] flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Connect Verified Google Account for Cloud Vault Sync</span>
+                </div>
+                <p className="text-[#CFD8D3] mt-0.5">
+                  Private asset and ecosystem records require a verified Firebase session ({OWNER_ADMIN_EMAIL}).
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={googleSigningIn}
+                onClick={() => void handleConnectGoogleCloud()}
+                className="inline-flex items-center justify-center gap-2 h-9 px-4 text-xs font-semibold rounded-lg bg-[#C5A059] text-[#0B100D] hover:bg-[#D4B06A] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{googleSigningIn ? 'Connecting...' : 'Sign In with Google'}</span>
+              </button>
+            </div>
+          )}
+
           {loadError && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs">
               <strong>Cloud Sync Notice:</strong> {loadError}
             </div>
           )}
 
-          {activeSection === 'zero_cap_phase1' ||
+          {activeSection === 'activation_ops' ? (
+            <PropertyActivationWorkbench
+              meta={meta}
+              assets={assets}
+              opportunities={opportunities}
+              ecoRecords={ecoRecords}
+              auditLogs={auditLogs}
+              hasVerifiedCloudOwner={hasVerifiedCloudOwner}
+              busy={busy || loading}
+              onCreateEco={async (input) => {
+                setBusy(true);
+                try {
+                  await createEcosystemRecord(input);
+                  onNotify('Saved to Cloud Firestore.', 'success');
+                  await refreshCloud();
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Save failed.', 'error');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              onUpdateEco={async (rec, patch) => {
+                setBusy(true);
+                try {
+                  await updateEcosystemRecord(rec, patch);
+                  onNotify('Updated status.', 'success');
+                  await refreshCloud();
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Update failed.', 'error');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              onNotify={onNotify}
+            />
+          ) : activeSection === 'zero_cap_phase1' ||
           activeSection === 'acquisition_fund' ||
           activeSection === 'global_property_map' ? (
             <Child6ExpansionPanels

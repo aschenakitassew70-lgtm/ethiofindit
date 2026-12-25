@@ -9,7 +9,13 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirebaseVerifiedOwner,
+  OperationType,
+} from '../lib/firebase';
 import type { FunnelEventStage } from '../lib/desireToRevenueEngine';
 import type { LanguageCode, Product } from '../types/marketplace';
 
@@ -207,6 +213,9 @@ export async function loadMyD2RCustomerRecords(ownerUid: string): Promise<D2RCus
 }
 
 export async function loadAllD2RCustomerRecordsAdmin(): Promise<D2RCustomerRecord[]> {
+  if (!isFirebaseVerifiedOwner(auth.currentUser)) {
+    return [];
+  }
   try {
     const q = query(
       collection(db, 'd2r_customer_records'),
@@ -270,6 +279,9 @@ export async function deleteD2RCustomerRecord(recordUid: string): Promise<void> 
 
 // ── Admin / Owner Analytics & Autonomous Improvement Records ────────────────
 export async function loadD2REventsAdmin(): Promise<D2RFunnelEvent[]> {
+  if (!isFirebaseVerifiedOwner(auth.currentUser)) {
+    return [];
+  }
   try {
     const q = query(collection(db, 'd2r_events'), orderBy('created_at', 'desc'), limit(400));
     const snap = await getDocs(q);
@@ -281,6 +293,9 @@ export async function loadD2REventsAdmin(): Promise<D2RFunnelEvent[]> {
 }
 
 export async function loadD2ROwnerRecords(): Promise<D2ROwnerRecord[]> {
+  if (!isFirebaseVerifiedOwner(auth.currentUser)) {
+    return [];
+  }
   try {
     const q = query(
       collection(db, 'd2r_owner_records'),

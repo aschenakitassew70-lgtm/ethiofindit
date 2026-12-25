@@ -41,6 +41,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LockDealTarget } from './LockDealModal';
 import type { CurrencyCode, LanguageCode, MarketplaceUser, Product } from '../types/marketplace';
+import { safeFetchJson } from '../lib/safeFetch';
 
 interface Findit2100EvolutionPortalProps {
   products: Product[];
@@ -429,10 +430,9 @@ export function Findit2100EvolutionPortal({
   const loadTelemetry = useCallback(async () => {
     try {
       setLoadingTelemetry(true);
-      const res = await fetch('/api/2100/telemetry');
-      if (res.ok) {
-        const data = await res.json();
-        setTelemetry(data);
+      const res = await safeFetchJson<TelemetryData>('/api/2100/telemetry');
+      if (res.ok && res.data && res.data.metrics) {
+        setTelemetry(res.data);
       }
     } catch {
       // ignore
@@ -610,13 +610,13 @@ export function Findit2100EvolutionPortal({
               <div>
                 <div className="text-[11px] text-[#8FA89B] font-mono">Listings</div>
                 <div className="text-xl sm:text-2xl font-bold font-mono text-[#FAF8F3] tabular-nums">
-                  {telemetry?.metrics.productsCount ?? products.length}
+                  {telemetry?.metrics?.productsCount ?? products.length}
                 </div>
               </div>
               <div className="border-x border-[#182C22]">
                 <div className="text-[11px] text-[#8FA89B] font-mono">Sellers</div>
                 <div className="text-xl sm:text-2xl font-bold font-mono text-[#00F0A8] tabular-nums">
-                  {telemetry?.metrics.sellersCount ?? 14}
+                  {telemetry?.metrics?.sellersCount ?? 14}
                 </div>
               </div>
               <div>
@@ -1666,25 +1666,25 @@ export function Findit2100EvolutionPortal({
                 <div className="p-2 bg-[#060D0A] rounded border border-[#182C22]">
                   <div className="text-[10px] text-[#8FA89B]">FIE Findings</div>
                   <div className="text-base font-bold text-white">
-                    {telemetry?.metrics.findingsCount ?? 15}
+                    {telemetry?.metrics?.findingsCount ?? 15}
                   </div>
                 </div>
                 <div className="p-2 bg-[#060D0A] rounded border border-[#182C22]">
                   <div className="text-[10px] text-[#8FA89B]">Seller Leads</div>
                   <div className="text-base font-bold text-white">
-                    {telemetry?.metrics.sellerLeadsCount ?? 25}
+                    {telemetry?.metrics?.sellerLeadsCount ?? 25}
                   </div>
                 </div>
                 <div className="p-2 bg-[#060D0A] rounded border border-[#182C22]">
                   <div className="text-[10px] text-[#8FA89B]">Content Drafts</div>
                   <div className="text-base font-bold text-white">
-                    {telemetry?.metrics.contentDraftsCount ?? 12}
+                    {telemetry?.metrics?.contentDraftsCount ?? 12}
                   </div>
                 </div>
                 <div className="p-2 bg-[#060D0A] rounded border border-[#182C22]">
                   <div className="text-[10px] text-[#8FA89B]">Trust Reviews</div>
                   <div className="text-base font-bold text-white">
-                    {telemetry?.metrics.trustReviewsCount ?? 8}
+                    {telemetry?.metrics?.trustReviewsCount ?? 8}
                   </div>
                 </div>
               </div>
